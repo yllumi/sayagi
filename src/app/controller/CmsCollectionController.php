@@ -44,6 +44,7 @@ class CmsCollectionController extends AdminController
                 'icon'         => $collection['icon'],
                 'source'       => $collection['source'],
                 'is_api'       => (bool) $collection['is_api_enabled'],
+                'in_menu'      => (bool) $collection['show_in_menu'],
                 'fields_count' => count($collection['fields']),
                 'entries'      => $manager->entriesCount($collection),
                 'description'  => $collection['description'],

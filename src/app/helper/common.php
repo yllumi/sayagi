@@ -383,6 +383,12 @@ if (!function_exists('cmsMenuChildren')) {
                     continue;
                 }
 
+                // Collections can be hidden from the sidebar while remaining
+                // reachable from the Collections screen.
+                if (empty($collection['show_in_menu'])) {
+                    continue;
+                }
+
                 $children[] = [
                     'id'        => 'cms_entry_' . $slug,
                     'label'     => $collection['name'] ?? $slug,

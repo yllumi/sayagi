@@ -37,6 +37,7 @@ $initial = [
     'is_api_enabled' => (bool) ($collection['is_api_enabled'] ?? true),
     'soft_delete'    => (bool) ($collection['soft_delete'] ?? true),
     'timestamps'     => (bool) ($collection['timestamps'] ?? true),
+    'show_in_menu'   => (bool) ($collection['show_in_menu'] ?? true),
     'sort_field'     => $collection['sort_field'] ?? 'id',
     'sort_dir'       => $collection['sort_dir'] ?? 'desc',
     'fields'         => [],
@@ -68,12 +69,18 @@ foreach ($collection['fields'] ?? [] as $field) {
     ];
 }
 
-$submitUrl = $isEdit
-    ? site_url('/panel/cms/update')
-    : site_url('/panel/cms/store');
-$backUrl = site_url('/panel/cms');
+$submitUrl   = $isEdit ? site_url('/panel/cms/update') : site_url('/panel/cms/store');
+$backUrl     = site_url('/panel/cms');
 $initialJson = json_encode($initial, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 ?>
+<style>
+    .cms-field-head { cursor: pointer; user-select: none; }
+    .cms-drag-handle { cursor: grab; }
+    .cms-drag-handle:active { cursor: grabbing; }
+    .cms-field-item.is-dragging { opacity: .45; }
+    .cms-field-item.is-drop-target { border-color: var(--bs-primary) !important; box-shadow: 0 0 0 1px var(--bs-primary) inset; }
+</style>
+
 <div class="content" x-data="schemaBuilder()">
 
     <div class="page-heading mb-3">
@@ -87,7 +94,15 @@ $initialJson = json_encode($initial, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLA
                 </nav>
                 <h3 class="mb-0"><?= htmlspecialchars($page_title) ?></h3>
             </div>
-            <div class="d-flex gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <span class="text-warning small" x-show="isDirty()" x-cloak>
+                    <i class="bi bi-exclamation-circle me-1"></i>Belum disimpan
+                </span>
+                <button class="btn btn-primary btn-sm" @click="submit()" :disabled="saving || !isDirty()">
+                    <span x-show="saving" class="spinner-border spinner-border-sm me-1"></span>
+                    <i x-show="!saving" class="bi bi-floppy me-1"></i>
+                    <span x-text="saving ? 'Menyimpan…' : 'Simpan Schema'"></span>
+                </button>
                 <?php if ($isEdit && cmsCan($collection['slug'], 'read')) : ?>
                     <a href="<?= site_url('/panel/entry/' . $collection['slug']) ?>" class="btn btn-outline-primary btn-sm">
                         <i class="bi bi-table me-1"></i>Lihat Data
@@ -151,7 +166,7 @@ $initialJson = json_encode($initial, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLA
                                 <label class="form-label">Sort Default</label>
                                 <select class="form-select" x-model="meta.sort_field">
                                     <option value="id">id</option>
-                                    <template x-for="f in fields" :key="'sort-' + f.field">
+                                    <template x-for="f in fields" :key="'sort-' + f._key">
                                         <option :value="f.field" x-show="f.field" x-text="f.field"></option>
                                     </template>
                                     <option value="created_at">created_at</option>
@@ -175,9 +190,13 @@ $initialJson = json_encode($initial, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLA
                             <input class="form-check-input" type="checkbox" id="cmsSoftDelete" x-model="meta.soft_delete">
                             <label class="form-check-label" for="cmsSoftDelete">Soft delete (deleted_at)</label>
                         </div>
-                        <div class="form-check form-switch">
+                        <div class="form-check form-switch mb-2">
                             <input class="form-check-input" type="checkbox" id="cmsTimestamps" x-model="meta.timestamps">
                             <label class="form-check-label" for="cmsTimestamps">Timestamps (created_at/updated_at)</label>
+                        </div>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="cmsShowInMenu" x-model="meta.show_in_menu">
+                            <label class="form-check-label" for="cmsShowInMenu">Tampilkan menu entry di sidebar</label>
                         </div>
                     </div>
                 </div>
@@ -187,7 +206,7 @@ $initialJson = json_encode($initial, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLA
                 <div class="card">
                     <div class="card-header d-flex justify-content-between align-items-center">
                         <span class="fw-semibold">Field Schema</span>
-                        <button class="btn btn-sm btn-primary" @click="addField()">
+                        <button class="btn btn-sm btn-outline-primary" @click="addField()">
                             <i class="bi bi-plus-lg me-1"></i>Tambah Field
                         </button>
                     </div>
@@ -197,181 +216,196 @@ $initialJson = json_encode($initial, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLA
                             Belum ada field. Tambahkan minimal satu field.
                         </div>
 
-                        <template x-for="(field, index) in fields" :key="index">
-                            <div class="border rounded p-3 mb-3">
-                                <div class="d-flex justify-content-between align-items-center mb-2">
-                                    <div class="fw-semibold">
-                                        <span x-text="field.label || field.field || 'Field Baru'"></span>
-                                        <code class="ms-2" x-text="field.field"></code>
+                        <template x-for="(field, index) in fields" :key="field._key">
+                            <div class="border rounded mb-2 cms-field-item"
+                                :class="{ 'is-dragging': dragIndex === index, 'is-drop-target': dropIndex === index && dragIndex !== index }"
+                                draggable="true"
+                                @dragstart="onDragStart(index, $event)"
+                                @dragend="onDragEnd()"
+                                @dragover.prevent="onDragOver(index)"
+                                @drop.prevent="onDrop(index)">
+
+                                <div class="cms-field-head d-flex align-items-center gap-2 px-2 py-2"
+                                    @click="toggleField(index)">
+                                    <span class="cms-drag-handle text-muted px-1"
+                                        @mousedown="dragArmed = true"
+                                        @mouseup="dragArmed = false"
+                                        @click.stop
+                                        title="Tarik untuk mengubah urutan">
+                                        <i class="bi bi-grip-vertical"></i>
+                                    </span>
+                                    <span class="badge text-bg-light" x-text="index + 1"></span>
+                                    <div class="flex-grow-1 text-truncate">
+                                        <span class="fw-semibold" x-text="field.label || field.field || 'Field Baru'"></span>
+                                        <code class="ms-2 small" x-text="field.field"></code>
+                                        <span class="badge text-bg-secondary ms-2" x-text="field.type"></span>
                                     </div>
-                                    <div class="d-flex gap-1">
-                                        <button class="btn btn-sm btn-outline-secondary" @click="move(index, -1)"
-                                            :disabled="index === 0" title="Naik"><i class="bi bi-arrow-up"></i></button>
-                                        <button class="btn btn-sm btn-outline-secondary" @click="move(index, 1)"
-                                            :disabled="index === fields.length - 1" title="Turun"><i class="bi bi-arrow-down"></i></button>
-                                        <button class="btn btn-sm btn-danger" @click="removeField(index)" title="Hapus">
-                                            <i class="bi bi-trash"></i>
-                                        </button>
-                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline-danger"
+                                        @click.stop="removeField(index)" title="Hapus field">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                    <i class="bi" :class="isOpen(index) ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
                                 </div>
 
-                                <div class="row g-2">
-                                    <div class="col-md-4">
-                                        <label class="form-label">Nama Field <span class="text-danger">*</span></label>
-                                        <input type="text" class="form-control form-control-sm"
-                                            :class="fieldError(index, 'field') && 'is-invalid'"
-                                            x-model="field.field" :disabled="isOriginal(field.field)"
-                                            placeholder="title">
-                                        <div class="invalid-feedback" x-text="fieldError(index, 'field')"></div>
-                                        <small class="text-muted" x-show="isOriginal(field.field)">Nama field tidak dapat diubah.</small>
-                                    </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label">Label</label>
-                                        <input type="text" class="form-control form-control-sm" x-model="field.label" placeholder="Judul">
-                                    </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label">Tipe Form</label>
-                                        <select class="form-select form-select-sm" x-model="field.type" @change="typeChanged(field)">
-                                            <template x-for="type in formTypes" :key="type">
-                                                <option :value="type" x-text="type"></option>
-                                            </template>
-                                        </select>
-                                    </div>
+                                <div class="border-top p-3" x-show="isOpen(index)" x-cloak>
+                                    <div class="row g-2">
+                                        <div class="col-md-4">
+                                            <label class="form-label">Nama Field <span class="text-danger">*</span></label>
+                                            <input type="text" class="form-control form-control-sm"
+                                                :class="fieldError(index, 'field') && 'is-invalid'"
+                                                x-model="field.field" :disabled="isOriginal(field.field)"
+                                                placeholder="title">
+                                            <div class="invalid-feedback" x-text="fieldError(index, 'field')"></div>
+                                            <small class="text-muted" x-show="isOriginal(field.field)">Nama field tidak dapat diubah.</small>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label class="form-label">Label</label>
+                                            <input type="text" class="form-control form-control-sm" x-model="field.label" placeholder="Judul">
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label class="form-label">Tipe Form</label>
+                                            <select class="form-select form-select-sm" x-model="field.type" @change="typeChanged(field)">
+                                                <template x-for="type in formTypes" :key="type">
+                                                    <option :value="type" x-text="type"></option>
+                                                </template>
+                                            </select>
+                                        </div>
 
-                                    <div class="col-md-3">
-                                        <label class="form-label">Tipe DB</label>
-                                        <select class="form-select form-select-sm" x-model="field.db_type">
-                                            <template x-for="type in dbTypes" :key="type">
-                                                <option :value="type" x-text="type"></option>
-                                            </template>
-                                        </select>
-                                    </div>
-                                    <div class="col-md-2">
-                                        <label class="form-label">Length</label>
-                                        <input type="number" class="form-control form-control-sm" x-model.number="field.length"
-                                            :disabled="!['string', 'decimal'].includes(field.db_type)">
-                                    </div>
-                                    <div class="col-md-2">
-                                        <label class="form-label">Scale</label>
-                                        <input type="number" class="form-control form-control-sm" x-model.number="field.scale"
-                                            :disabled="field.db_type !== 'decimal'">
-                                    </div>
-                                    <div class="col-md-5">
-                                        <label class="form-label">Default</label>
-                                        <input type="text" class="form-control form-control-sm" x-model="field.default" placeholder="(kosong)">
-                                    </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label">Tipe DB</label>
+                                            <select class="form-select form-select-sm" x-model="field.db_type">
+                                                <template x-for="type in dbTypes" :key="type">
+                                                    <option :value="type" x-text="type"></option>
+                                                </template>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-2">
+                                            <label class="form-label">Length</label>
+                                            <input type="number" class="form-control form-control-sm" x-model.number="field.length"
+                                                :disabled="!['string', 'decimal'].includes(field.db_type)">
+                                        </div>
+                                        <div class="col-md-2">
+                                            <label class="form-label">Scale</label>
+                                            <input type="number" class="form-control form-control-sm" x-model.number="field.scale"
+                                                :disabled="field.db_type !== 'decimal'">
+                                        </div>
+                                        <div class="col-md-5">
+                                            <label class="form-label">Default</label>
+                                            <input type="text" class="form-control form-control-sm" x-model="field.default" placeholder="(kosong)">
+                                        </div>
 
-                                    <div class="col-md-6">
-                                        <label class="form-label">Placeholder</label>
-                                        <input type="text" class="form-control form-control-sm" x-model="field.placeholder">
-                                    </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label">Deskripsi</label>
-                                        <input type="text" class="form-control form-control-sm" x-model="field.description">
-                                    </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label">Placeholder</label>
+                                            <input type="text" class="form-control form-control-sm" x-model="field.placeholder">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label">Deskripsi</label>
+                                            <input type="text" class="form-control form-control-sm" x-model="field.description">
+                                        </div>
 
-                                    <div class="col-12">
-                                        <div class="d-flex flex-wrap gap-3 mt-1">
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="checkbox" :id="'req' + index" x-model="field.required">
-                                                <label class="form-check-label" :for="'req' + index">Wajib</label>
-                                            </div>
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="checkbox" :id="'uniq' + index" x-model="field.unique">
-                                                <label class="form-check-label" :for="'uniq' + index">Unik</label>
-                                            </div>
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="checkbox" :id="'idx' + index" x-model="field.index">
-                                                <label class="form-check-label" :for="'idx' + index">Index</label>
-                                            </div>
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="checkbox" :id="'search' + index" x-model="field.searchable">
-                                                <label class="form-check-label" :for="'search' + index">Searchable</label>
-                                            </div>
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="checkbox" :id="'tbl' + index" x-model="field.table_display">
-                                                <label class="form-check-label" :for="'tbl' + index">Tampil di tabel</label>
+                                        <div class="col-12">
+                                            <div class="d-flex flex-wrap gap-3 mt-1">
+                                                <div class="form-check">
+                                                    <input class="form-check-input" type="checkbox" :id="'req' + index" x-model="field.required">
+                                                    <label class="form-check-label" :for="'req' + index">Wajib</label>
+                                                </div>
+                                                <div class="form-check">
+                                                    <input class="form-check-input" type="checkbox" :id="'uniq' + index" x-model="field.unique">
+                                                    <label class="form-check-label" :for="'uniq' + index">Unik</label>
+                                                </div>
+                                                <div class="form-check">
+                                                    <input class="form-check-input" type="checkbox" :id="'idx' + index" x-model="field.index">
+                                                    <label class="form-check-label" :for="'idx' + index">Index</label>
+                                                </div>
+                                                <div class="form-check">
+                                                    <input class="form-check-input" type="checkbox" :id="'search' + index" x-model="field.searchable">
+                                                    <label class="form-check-label" :for="'search' + index">Searchable</label>
+                                                </div>
+                                                <div class="form-check">
+                                                    <input class="form-check-input" type="checkbox" :id="'tbl' + index" x-model="field.table_display">
+                                                    <label class="form-check-label" :for="'tbl' + index">Tampil di tabel</label>
+                                                </div>
                                             </div>
                                         </div>
-                                    </div>
 
-                                    <template x-if="['select', 'radio', 'checkbox', 'switch'].includes(field.type)">
-                                        <div class="col-12">
-                                            <label class="form-label d-flex justify-content-between">
-                                                <span>Opsi</span>
-                                                <button type="button" class="btn btn-sm btn-outline-primary" @click="addOption(field)">
-                                                    <i class="bi bi-plus"></i> Opsi
-                                                </button>
-                                            </label>
-                                            <template x-for="(opt, oi) in field.options" :key="'opt' + index + '-' + oi">
-                                                <div class="d-flex gap-2 mb-1">
-                                                    <input type="text" class="form-control form-control-sm" style="max-width:180px"
-                                                        placeholder="value" x-model="opt.key">
-                                                    <input type="text" class="form-control form-control-sm" placeholder="Label" x-model="opt.value">
-                                                    <button type="button" class="btn btn-sm btn-outline-danger" @click="field.options.splice(oi, 1)">
-                                                        <i class="bi bi-x"></i>
+                                        <template x-if="['select', 'radio', 'checkbox', 'switch'].includes(field.type)">
+                                            <div class="col-12">
+                                                <label class="form-label d-flex justify-content-between">
+                                                    <span>Opsi</span>
+                                                    <button type="button" class="btn btn-sm btn-outline-primary" @click="addOption(field)">
+                                                        <i class="bi bi-plus"></i> Opsi
                                                     </button>
-                                                </div>
-                                            </template>
-                                        </div>
-                                    </template>
+                                                </label>
+                                                <template x-for="(opt, oi) in field.options" :key="'opt' + field._key + '-' + oi">
+                                                    <div class="d-flex gap-2 mb-1">
+                                                        <input type="text" class="form-control form-control-sm" style="max-width:180px"
+                                                            placeholder="value" x-model="opt.key">
+                                                        <input type="text" class="form-control form-control-sm" placeholder="Label" x-model="opt.value">
+                                                        <button type="button" class="btn btn-sm btn-outline-danger" @click="field.options.splice(oi, 1)">
+                                                            <i class="bi bi-x"></i>
+                                                        </button>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </template>
 
-                                    <template x-if="field.type === 'relation'">
-                                        <div class="col-12">
-                                            <div class="row g-2">
-                                                <div class="col-md-5">
-                                                    <label class="form-label">Collection Tujuan</label>
-                                                    <select class="form-select form-select-sm" x-model="field.relation.collection"
-                                                        @change="relationChanged(field)">
-                                                        <option value="">— pilih —</option>
-                                                        <template x-for="opt in relationOptions" :key="'rel-' + index + '-' + opt.slug">
-                                                            <option :value="opt.slug" x-text="opt.name + ' (' + opt.slug + ')'"></option>
-                                                        </template>
-                                                    </select>
-                                                    <div class="invalid-feedback d-block" x-text="fieldError(index, 'relation')"></div>
+                                        <template x-if="field.type === 'relation'">
+                                            <div class="col-12">
+                                                <div class="row g-2">
+                                                    <div class="col-md-5">
+                                                        <label class="form-label">Collection Tujuan</label>
+                                                        <select class="form-select form-select-sm" x-model="field.relation.collection"
+                                                            @change="relationChanged(field)">
+                                                            <option value="">— pilih —</option>
+                                                            <template x-for="opt in relationOptions" :key="'rel-' + field._key + '-' + opt.slug">
+                                                                <option :value="opt.slug" x-text="opt.name + ' (' + opt.slug + ')'"></option>
+                                                            </template>
+                                                        </select>
+                                                        <div class="invalid-feedback d-block" x-text="fieldError(index, 'relation')"></div>
+                                                    </div>
+                                                    <div class="col-md-4">
+                                                        <label class="form-label">Field Display</label>
+                                                        <select class="form-select form-select-sm" x-model="field.relation.display">
+                                                            <option value="">— pilih —</option>
+                                                            <template x-for="rf in relationFields(field.relation.collection)" :key="'disp-' + field._key + '-' + rf.field">
+                                                                <option :value="rf.field" x-text="rf.label + ' (' + rf.field + ')'"></option>
+                                                            </template>
+                                                        </select>
+                                                    </div>
+                                                    <div class="col-md-3">
+                                                        <label class="form-label">Field Value</label>
+                                                        <input type="text" class="form-control form-control-sm" x-model="field.relation.value" placeholder="id">
+                                                    </div>
                                                 </div>
+                                            </div>
+                                        </template>
+
+                                        <div class="col-12">
+                                            <label class="form-label">Show If (opsional)</label>
+                                            <div class="row g-2">
                                                 <div class="col-md-4">
-                                                    <label class="form-label">Field Display</label>
-                                                    <select class="form-select form-select-sm" x-model="field.relation.display">
-                                                        <option value="">— pilih —</option>
-                                                        <template x-for="rf in relationFields(field.relation.collection)" :key="'disp-' + index + '-' + rf.field">
-                                                            <option :value="rf.field" x-text="rf.label + ' (' + rf.field + ')'"></option>
+                                                    <select class="form-select form-select-sm" x-model="field.showif.field">
+                                                        <option value="">— selalu tampil —</option>
+                                                        <template x-for="other in fields" :key="'si-' + field._key + '-' + other.field">
+                                                            <option :value="other.field" x-show="other.field !== field.field"
+                                                                x-text="other.label || other.field"></option>
                                                         </template>
                                                     </select>
                                                 </div>
                                                 <div class="col-md-3">
-                                                    <label class="form-label">Field Value</label>
-                                                    <input type="text" class="form-control form-control-sm" x-model="field.relation.value" placeholder="id">
+                                                    <select class="form-select form-select-sm" x-model="field.showif.operator">
+                                                        <option value="==">==</option>
+                                                        <option value="!=">!=</option>
+                                                        <option value="in">in (pisah koma)</option>
+                                                        <option value=">">&gt;</option>
+                                                        <option value="<">&lt;</option>
+                                                        <option value=">=">&gt;=</option>
+                                                        <option value="<=">&lt;=</option>
+                                                    </select>
                                                 </div>
-                                            </div>
-                                        </div>
-                                    </template>
-
-                                    <div class="col-12">
-                                        <label class="form-label">Show If (opsional)</label>
-                                        <div class="row g-2">
-                                            <div class="col-md-4">
-                                                <select class="form-select form-select-sm" x-model="field.showif.field">
-                                                    <option value="">— selalu tampil —</option>
-                                                    <template x-for="other in fields" :key="'si-' + index + '-' + other.field">
-                                                        <option :value="other.field" x-show="other.field !== field.field"
-                                                            x-text="other.label || other.field"></option>
-                                                    </template>
-                                                </select>
-                                            </div>
-                                            <div class="col-md-3">
-                                                <select class="form-select form-select-sm" x-model="field.showif.operator">
-                                                    <option value="==">==</option>
-                                                    <option value="!=">!=</option>
-                                                    <option value="in">in (pisah koma)</option>
-                                                    <option value=">">&gt;</option>
-                                                    <option value="<">&lt;</option>
-                                                    <option value=">=">&gt;=</option>
-                                                    <option value="<=">&lt;=</option>
-                                                </select>
-                                            </div>
-                                            <div class="col-md-5">
-                                                <input type="text" class="form-control form-control-sm" x-model="field.showif.value" placeholder="nilai">
+                                                <div class="col-md-5">
+                                                    <input type="text" class="form-control form-control-sm" x-model="field.showif.value" placeholder="nilai">
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
@@ -385,11 +419,9 @@ $initialJson = json_encode($initial, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLA
                             <span x-text="fields.length"></span> field ·
                             tabel <code x-text="tableName"></code>
                         </div>
-                        <button class="btn btn-primary" @click="submit()" :disabled="saving">
-                            <span x-show="saving" class="spinner-border spinner-border-sm me-1"></span>
-                            <i x-show="!saving" class="bi bi-floppy me-1"></i>
-                            <span x-text="saving ? 'Menyimpan…' : 'Simpan Schema'"></span>
-                        </button>
+                        <div class="text-muted" style="font-size:13px">
+                            <i class="bi bi-grip-vertical me-1"></i>Tarik ikon grip untuk mengubah urutan field.
+                        </div>
                     </div>
                 </div>
 
@@ -413,7 +445,7 @@ $initialJson = json_encode($initial, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLA
                                         <td>primary key</td>
                                         <td class="text-muted">otomatis</td>
                                     </tr>
-                                    <template x-for="field in fields" :key="'prev-' + field.field">
+                                    <template x-for="field in fields" :key="'prev-' + field._key">
                                         <tr>
                                             <td><code x-text="field.field || '—'"></code></td>
                                             <td>
@@ -464,26 +496,150 @@ function schemaBuilder() {
             is_api_enabled: initial.is_api_enabled,
             soft_delete:    initial.soft_delete,
             timestamps:     initial.timestamps,
+            show_in_menu:   initial.show_in_menu,
             sort_field:     initial.sort_field,
             sort_dir:       initial.sort_dir,
         },
-        fields:      initial.fields,
-        errors:      {},
-        generalError:'',
-        saving:      false,
+        fields:     initial.fields,
+        openKeys:   {},
+        seq:        0,
+        dragIndex:  null,
+        dropIndex:  null,
+        dragArmed:  false,
+        snapshot:   '',
+        errors:     {},
+        generalError: '',
+        saving:     false,
 
         get tableName() {
             return this.tablePrefix + (this.meta.slug || '{slug}');
         },
 
         init() {
+            this.fields.forEach(field => {
+                if (!field._key) {
+                    field._key = 'f' + (++this.seq);
+                }
+            });
+
             if (this.fields.length === 0) {
                 this.addField();
             }
+
+            this.snapshot = this.serialize();
+            this.registerGuards();
         },
 
+        destroy() {
+            if (this.beforeUnloadHandler) {
+                window.removeEventListener('beforeunload', this.beforeUnloadHandler);
+            }
+            if (this.linkGuardHandler) {
+                document.removeEventListener('click', this.linkGuardHandler, true);
+            }
+        },
+
+        // ── Unsaved-changes guard ───────────────────────────────
+        serialize() {
+            return JSON.stringify(this.payload());
+        },
+
+        isDirty() {
+            return this.serialize() !== this.snapshot;
+        },
+
+        registerGuards() {
+            this.beforeUnloadHandler = (event) => {
+                if (!this.isDirty()) {
+                    return;
+                }
+                event.preventDefault();
+                event.returnValue = '';
+                return '';
+            };
+            window.addEventListener('beforeunload', this.beforeUnloadHandler);
+
+            this.linkGuardHandler = (event) => {
+                const link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
+                if (!link || !this.isDirty()) {
+                    return;
+                }
+
+                const href = link.getAttribute('href') || '';
+                if (href === '' || href === '#' || href.startsWith('javascript:')) {
+                    return;
+                }
+
+                if (!window.confirm('Perubahan schema belum disimpan. Tinggalkan halaman ini?')) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                }
+            };
+            document.addEventListener('click', this.linkGuardHandler, true);
+        },
+
+        // ── Accordion ──────────────────────────────────────────
+        isOpen(index) {
+            const field = this.fields[index];
+            return !!(field && this.openKeys[field._key]);
+        },
+
+        toggleField(index) {
+            const field = this.fields[index];
+            if (!field) {
+                return;
+            }
+            this.openKeys[field._key] = !this.openKeys[field._key];
+        },
+
+        openFieldAt(index) {
+            const field = this.fields[index];
+            if (field) {
+                this.openKeys[field._key] = true;
+            }
+        },
+
+        // ── Drag & drop reorder ─────────────────────────────────
+        onDragStart(index, event) {
+            if (!this.dragArmed) {
+                event.preventDefault();
+                return;
+            }
+
+            this.dragArmed = false;
+            this.dragIndex = index;
+            this.dropIndex = index;
+
+            if (event.dataTransfer) {
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', String(index));
+            }
+        },
+
+        onDragOver(index) {
+            if (this.dragIndex !== null) {
+                this.dropIndex = index;
+            }
+        },
+
+        onDrop(index) {
+            if (this.dragIndex !== null && this.dragIndex !== index) {
+                const [item] = this.fields.splice(this.dragIndex, 1);
+                this.fields.splice(index, 0, item);
+            }
+            this.onDragEnd();
+        },
+
+        onDragEnd() {
+            this.dragIndex = null;
+            this.dropIndex = null;
+            this.dragArmed = false;
+        },
+
+        // ── Fields ─────────────────────────────────────────────
         blankField() {
             return {
+                _key:          'f' + (++this.seq),
                 field:         '',
                 label:         '',
                 type:          'text',
@@ -496,7 +652,7 @@ function schemaBuilder() {
                 default:       '',
                 options:       [{ key: '', value: '' }],
                 relation:      { collection: '', display: '', value: 'id' },
-                showif:       { field: '', operator: '==', value: '' },
+                showif:        { field: '', operator: '==', value: '' },
                 placeholder:   '',
                 description:   '',
                 searchable:    false,
@@ -505,24 +661,24 @@ function schemaBuilder() {
         },
 
         addField() {
-            this.fields.push(this.blankField());
+            const field = this.blankField();
+            this.fields.push(field);
+            this.openKeys[field._key] = true;
         },
 
         removeField(index) {
             const field = this.fields[index];
-            if (this.isOriginal(field.field)) {
-                if (!confirm('Field "' + field.field + '" sudah ada di database. Menghapusnya akan menghapus kolom dan datanya saat disimpan. Lanjutkan?')) {
-                    return;
-                }
+            if (!field) {
+                return;
             }
-            this.fields.splice(index, 1);
-        },
 
-        move(index, direction) {
-            const target = index + direction;
-            if (target < 0 || target >= this.fields.length) return;
-            const [item] = this.fields.splice(index, 1);
-            this.fields.splice(target, 0, item);
+            if (this.isOriginal(field.field)
+                && !confirm('Field "' + field.field + '" sudah ada di database. Menghapusnya akan menghapus kolom dan datanya saat disimpan. Lanjutkan?')) {
+                return;
+            }
+
+            delete this.openKeys[field._key];
+            this.fields.splice(index, 1);
         },
 
         isOriginal(name) {
@@ -578,6 +734,7 @@ function schemaBuilder() {
                 is_api_enabled: this.meta.is_api_enabled,
                 soft_delete:    this.meta.soft_delete,
                 timestamps:     this.meta.timestamps,
+                show_in_menu:   this.meta.show_in_menu,
                 sort_field:     this.meta.sort_field,
                 sort_dir:       this.meta.sort_dir,
                 original_slug:  this.isEdit ? this.originalSlug : '',
@@ -652,10 +809,18 @@ function schemaBuilder() {
             try {
                 const res = await axios.post(<?= json_encode($submitUrl) ?>, payload);
                 if (res.data.success) {
+                    this.snapshot = this.serialize();
                     window.location.href = res.data.redirect || <?= json_encode($backUrl) ?>;
                 } else {
                     this.errors = res.data.errors || {};
                     this.generalError = res.data.message || 'Gagal menyimpan schema.';
+
+                    Object.keys(this.errors).forEach(key => {
+                        const match = key.match(/^fields\.(\d+)\./);
+                        if (match) {
+                            this.openFieldAt(parseInt(match[1], 10));
+                        }
+                    });
                 }
             } catch (e) {
                 this.generalError = 'Gagal menyimpan schema.';

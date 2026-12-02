@@ -10,7 +10,7 @@
   children: {  }
 -
   id: menu_cms
-  label: 'Konten (CMS)'
+  label: 'Collections'
   module: cms
   submodule: null
   icon: 'bi bi-collection'

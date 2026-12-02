@@ -249,6 +249,7 @@ Buka `/panel/cms` → **Tambah Collection**.
 - **Opsi** — untuk `select`, `radio`, `checkbox`, `switch` (key → label).
 - **Relasi** — pilih collection tujuan + field display; nilai relasi disimpan sebagai ID dan di-LEFT JOIN saat listing.
 - **API/Soft delete/Timestamps** — bisa diaktifkan per collection.
+- **Tampil di sidebar** — menampilkan atau menyembunyikan menu entry collection di sidebar panel.
 
 Saat disimpan, tabel fisik `cms_{slug}` dibuat/diubah otomatis memakai schema builder Illuminate:
 
@@ -268,7 +269,9 @@ Semua kolom dibuat *nullable*; aturan `required` divalidasi di aplikasi agar per
 
 #### Entry CRUD di Panel
 
-Menu **Konten (CMS)** menampilkan collection yang boleh diakses user. Halaman `/panel/entry/{slug}` menyediakan list, pencarian, pagination, tambah, edit, hapus (soft delete), dan upload gambar.
+Menu **Collections** menampilkan collection yang boleh diakses user. Halaman `/panel/entry/{slug}` menyediakan list, pencarian, pagination, tambah, edit, hapus (soft delete), dan upload gambar.
+
+Setiap collection punya opsi **Tampilkan menu entry di sidebar**. Bila dimatikan, menu entry collection tidak muncul di sidebar tetapi halaman `/panel/entry/{slug}` tetap dapat diakses langsung.
 
 | Privilege | Fungsi |
 |---|---|
@@ -343,7 +346,7 @@ Error memakai status HTTP yang sesuai (`401`, `403`, `404`, `422`, `500`) dengan
 
 - Schema DB dapat diunduh sebagai YAML (`/panel/cms/export?slug=...`) untuk version control.
 - YAML lama dapat diimpor lewat tombol **Import YAML** atau `POST /panel/cms/import`, lalu dikelola sebagai collection DB.
-- Selama belum diimpor, schema YAML lama tetap muncul di daftar (badge **YAML**), CRUD panel tetap berjalan, tetapi API belum aktif untuk collection tersebut (set `api: true` lalu import).
+- Selama belum diimpor, schema YAML lama tetap muncul di daftar (badge **YAML**), CRUD panel tetap berjalan, tetapi API belum aktif untuk collection tersebut (set `api: true` lalu import). Key YAML `show_in_menu: false` menyembunyikan menu entry dari sidebar.
 
 #### Tabel & Konfigurasi
 

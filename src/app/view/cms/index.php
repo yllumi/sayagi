@@ -50,13 +50,14 @@
                                 <th class="text-center">Entry</th>
                                 <th>Sumber</th>
                                 <th>API</th>
+                                <th>Menu</th>
                                 <th style="width:180px">Aksi</th>
                             </tr>
                         </thead>
                         <tbody>
                             <template x-if="loading">
                                 <tr>
-                                    <td colspan="8" class="text-center py-4">
+                                    <td colspan="9" class="text-center py-4">
                                         <div class="spinner-border text-primary" role="status"></div>
                                     </td>
                                 </tr>
@@ -64,7 +65,7 @@
 
                             <template x-if="!loading && filtered.length === 0">
                                 <tr>
-                                    <td colspan="8" class="text-center text-muted py-4">
+                                    <td colspan="9" class="text-center text-muted py-4">
                                         <i class="bi bi-inbox fs-4 d-block mb-1"></i>
                                         Belum ada collection. Tambahkan collection pertama Anda.
                                     </td>
@@ -93,6 +94,11 @@
                                     <td>
                                         <span class="badge" :class="row.is_api ? 'text-bg-primary' : 'text-bg-secondary'"
                                             x-text="row.is_api ? 'ON' : 'OFF'"></span>
+                                    </td>
+                                    <td>
+                                        <span class="badge" :class="row.in_menu ? 'text-bg-success' : 'text-bg-secondary'"
+                                            :title="row.in_menu ? 'Tampil di sidebar' : 'Disembunyikan dari sidebar'"
+                                            x-text="row.in_menu ? 'Tampil' : 'Sembunyi'"></span>
                                     </td>
                                     <td>
                                         <div class="d-flex gap-1">

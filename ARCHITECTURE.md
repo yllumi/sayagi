@@ -417,5 +417,8 @@ Plugin Webman lain dapat memanfaatkan sayagi dengan:
 - **API key di-hash** — SHA-256 + prefix untuk identifikasi; plaintext hanya sekali.
 - **Privilege per collection** — `cms.{slug}.read|write|delete`; schema & key global
   (`cms.schema`, `cms.apikey`). Split privilege pada titik terakhir agar feature bertitik aman.
+- **Menu collection bersifat opt-in tampil** — kolom `show_in_menu` pada `mein_cms_collections`
+  menentukan apakah `cmsMenuChildren()` menyuntikkan menu entry ke sidebar; halaman
+  `/panel/entry/{slug}` tetap dapat diakses langsung.
 - **DDL di luar transaksi** — MySQL auto-commit untuk DDL; validasi penuh dilakukan sebelum DDL dan
   metadata ditulis setelahnya. Kegagalan metadata dapat diperbaiki dengan **Sync**.
