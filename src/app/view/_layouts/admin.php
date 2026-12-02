@@ -21,7 +21,6 @@
     <link rel="stylesheet" href="//cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.css">
     <script src="https://cdn.jsdelivr.net/npm/jquery@3.6.4/dist/jquery.min.js"></script>
     <style>[x-cloak]{display:none!important}</style>
-    <script src="<?= site_url('/panel_theme/static/js/initTheme.js') ?>"></script>
 </head>
 
 <body>

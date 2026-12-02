@@ -125,7 +125,8 @@
     </div>
 
     <!-- Import modal -->
-    <div class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,.5)" x-show="importOpen" x-cloak>
+    <div class="modal" tabindex="-1" style="background:rgba(0,0,0,.5)"
+        :class="{ 'd-block': importOpen }" x-show="importOpen" x-cloak>
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
@@ -156,7 +157,8 @@
     </div>
 
     <!-- Delete modal -->
-    <div class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,.5)" x-show="deleteRow" x-cloak>
+    <div class="modal" tabindex="-1" style="background:rgba(0,0,0,.5)"
+        :class="{ 'd-block': deleteRow }" x-show="deleteRow" x-cloak>
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">

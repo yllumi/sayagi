@@ -69,7 +69,8 @@
                                     </td>
                                     <td>
                                         <span x-text="row.expires_at || '—'"></span>
-                                        <span class="badge text-bg-danger d-block" x-show="isExpired(row)">expired</span>
+                                        <span class="badge text-bg-danger" :class="{ 'd-block': isExpired(row) }"
+                                            x-show="isExpired(row)">expired</span>
                                     </td>
                                     <td x-text="row.last_used_at || '—'"></td>
                                     <td>
@@ -95,7 +96,8 @@
     </div>
 
     <!-- Create / edit modal -->
-    <div class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,.5)" x-show="formOpen" x-cloak>
+    <div class="modal" tabindex="-1" style="background:rgba(0,0,0,.5)"
+        :class="{ 'd-block': formOpen }" x-show="formOpen" x-cloak>
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
@@ -170,7 +172,8 @@
     </div>
 
     <!-- Key reveal modal -->
-    <div class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,.5)" x-show="keyOpen" x-cloak>
+    <div class="modal" tabindex="-1" style="background:rgba(0,0,0,.5)"
+        :class="{ 'd-block': keyOpen }" x-show="keyOpen" x-cloak>
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">
