@@ -42,13 +42,15 @@ yllumi/sayagi/
 │   ├── attributes/         # #[RequirePrivilege], #[FrontendRoute]
 │   ├── app/
 │   │   ├── command/        # command console (install, migrate, seed, user, ...)
-│   │   ├── controller/     # controller panel + base AdminController
-│   │   ├── helper/         # global helper (render, isAllow, setting, ...)
-│   │   ├── middleware/     # PanelAuthMiddleware
-│   │   └── view/           # template panel (Raw PHP + layout admin/auth)
+│   │   ├── controller/     # controller panel, CMS (collection/api-key/api), base AdminController
+│   │   ├── helper/         # global helper (render, isAllow, cmsCan, setting, ...)
+│   │   ├── middleware/     # PanelAuthMiddleware, CmsApiMiddleware
+│   │   └── view/           # template panel + CMS (cms/, entry/, layout admin/auth)
 │   ├── config/             # config plugin (app, route, view, command, ...)
 │   ├── database/           # migrasi & seeder Phinx
 │   └── libraries/          # Phpass, EmailSender, FormBuilder, Migration, Recaptcha
+│       └── Cms/            # CollectionManager, TableSynchronizer, EntryRepository,
+│                           # ApiKeyManager, MediaStorage, OpenApiGenerator
 ├── panel_theme/            # aset CSS/JS tema panel → public/panel_theme/
 ├── page_theme/             # aset tema frontend (Pinecone/F7) → public/page_theme/
 └── templates/              # starter page template (basic_page, mobile_page)
@@ -154,18 +156,22 @@ Dua perilaku frontend:
 
 ---
 
-## 6. Dynamic Entry CRUD
+## 6. Dynamic Entry CRUD & Headless CMS
 
-`EntryController` adalah satu controller untuk banyak entitas — CRUD digerakkan schema YAML.
+`EntryController` adalah satu controller untuk banyak entitas. Sumber schema dibaca **DB first**
+(`mein_cms_collections` + `mein_cms_fields`), lalu fallback ke YAML legacy
+(`plugin/{nama}/panel/entry/{slug}.yml`). Detail arsitektur CMS ada di §14.
 
-- **Schema** — `plugin/{nama}/panel/entry/{slug}.yml` (`name`, `table`, `fields`).
-- **Data** — query builder dengan:
-  - LEFT JOIN otomatis untuk setiap field ber-`relation` (`{table}.{value} = {rel_table}.{rel_display}` → kolom `{field}_display`).
-  - Pencarian pada field bertanda `searchable` (LIKE).
-  - Pagination + soft-delete default (`whereNull('deleted_at')`).
-- **Form** — dibangun `FormBuilder` dari definisi field.
-- **Store/Update** — insert/update generik berdasarkan tipe field.
-- **Route** — `/panel/entry/{slug}...` didaftarkan eksplisit di `config/route.php`.
+- **Schema canonical** — key `type` (alias `form` diterima), `relation`, `options`, `showif`,
+  `searchable`, `table_display`.
+- **Data** — `libraries/Cms/EntryRepository` menangani LEFT JOIN relasi (`{field}_display`),
+  pencarian, filter, sorting, pagination, soft-delete, `fields`, dan `expand`.
+- **Form** — `FormBuilder` dibangun dari definisi field; `relation` dipetakan ke `select` dengan
+  opsi dari tabel tujuan; `image` mendapat tombol upload.
+- **Store/Update** — validasi & casting terpusat (`required`, `unique`, opsi, tanggal, boolean,
+  checkbox CSV, relasi, JSON).
+- **Route** — `/panel/entry/{slug}...` (panel) dan `/api/v1/{slug}...` (REST API) didaftarkan
+  eksplisit di `config/route.php`.
 
 ---
 
@@ -188,11 +194,15 @@ Tabel dibuat oleh migrasi `src/database/migrations/*_install_plugin.php` (Phinx,
 | `mein_role_privileges` | Mapping privilege per role: `role_id`, `feature`, `privilege` |
 | `mein_user_profile` | Profil tambahan user (1:1): alamat, minat, pekerjaan, sosmed, rekening, dll |
 | `mein_options` | Key-value settings: `option_group`, `option_name`, `option_value` |
+| `mein_cms_collections` | Metadata headless CMS: `name`, `slug`, `table_name`, `source`, `is_api_enabled`, `soft_delete`, `timestamps_enabled`, `sort_field`, `sort_dir`, `schema_version` |
+| `mein_cms_fields` | Definisi field: `field`, `label`, `type`, `db_type`, `length`, `is_required`, `is_unique`, `is_index`, `options`, `relation`, `showif`, `searchable`, `table_display`, `sort_order` |
+| `mein_cms_api_keys` | API key per client: `key_prefix`, SHA-256 `key_hash`, `scope`, `collections`, `is_active`, `expires_at`, `last_used_at` |
 
 > Tidak ada tabel `mein_privileges` / `mein_settings` — privilege disimpan di `mein_role_privileges`, settings di `mein_options`.
 
 **Nama tabel dapat diubah** lewat `config/plugin/yllumi/sayagi/app.php` → `tables` (`users`,
-`user_profile`, `roles`, `role_privileges`; basis file: `src/config/app.php`). Semua controller,
+`user_profile`, `roles`, `role_privileges`, `cms_collections`, `cms_fields`, `cms_api_keys`;
+basis file: `src/config/app.php`). Semua controller,
 command, helper (`rolePrivileges`), migrasi, dan seeder mengakses tabel via helper global
 `panelTable($key)`; default `mein_*` dipakai bila key config tidak ada. Tabel `mein_options`
 belum termasuk (nama tetap).
@@ -358,3 +368,54 @@ Plugin Webman lain dapat memanfaatkan sayagi dengan:
 - **Phpass untuk password** — kompatibel hash lama (portable), bukan bcrypt-native.
 - **Settings di DB + YAML default** — nilai runtime di `mein_options`, schema & default di YAML → user bisa edit via UI tanpa sentuh kode.
 - **Router frontend sebagai fallback** — halaman publik tanpa route eksplisit tetap jalan via `app/pages/`; route dinamis didaftarkan eksplisit untuk menghindari konflik segment.
+
+---
+
+## 14. Headless CMS
+
+```
+/panel/cms (Schema Builder)
+   → CmsCollectionController
+   → CollectionManager::save()
+        1. validasi payload (slug/field/tipe/relasi/showif)
+        2. TableSynchronizer::sync()  → Db::schema() CREATE/ALTER TABLE cms_{slug}
+        3. tulis mein_cms_collections + mein_cms_fields
+   → collection langsung tampil di menu & /panel/entry/{slug}
+
+/panel/entry/{slug} (Entry CRUD)
+   → EntryController → EntryRepository (schema-driven query + validation)
+
+/api/v1/{slug}
+   → CmsApiMiddleware  (X-API-Key / Bearer / ?api_key, CORS, scope, collection, expiry)
+   → CmsApiController  → EntryRepository (format API: boolean, array checkbox, expand relasi)
+   → OpenApiGenerator  (/api/v1/openapi.json)
+```
+
+### 14.1 Komponen
+
+| Komponen | Tanggung jawab |
+|---|---|
+| `libraries/Cms/CollectionManager` | Baca/tulis collection & field, validasi schema, scan/import/export YAML, dynamic privileges |
+| `libraries/Cms/TableSynchronizer` | Auto-DDL tabel fisik (`cms_*`), kolom, index; repair kolom hilang |
+| `libraries/Cms/EntryRepository` | Query panel/API, filter/sort/pagination, validasi & casting, soft delete, expand relasi |
+| `libraries/Cms/ApiKeyManager` | Generate/hash/verify key, scope & collection access, expiry, `last_used_at` |
+| `libraries/Cms/MediaStorage` | Validasi MIME/ukuran upload, simpan ke `public/uploads/cms/` |
+| `libraries/Cms/OpenApiGenerator` | OpenAPI 3.0 dari collection yang API-nya aktif |
+| `app/middleware/CmsApiMiddleware` | Autentikasi API key per request + CORS/preflight |
+| `CmsCollectionController` / `CmsApiKeyController` / `CmsApiController` | Endpoint panel schema/key dan REST API |
+
+### 14.2 Keputusan teknis
+
+- **DB-first, YAML-compatible** — collection baru disimpan di DB; YAML lama tetap terbaca (read-only
+  API) dan bisa diimpor. Tidak ada penulisan file YAML saat runtime.
+- **Auto-DDL terbatas** — hanya tabel ber-prefix `cms_`. Tabel legacy plugin tidak pernah diubah
+  otomatis; tombol **Sync** hanya menambah kolom yang hilang.
+- **Semua kolom nullable** — `required` divalidasi aplikasi, sehingga ALTER TABLE aman untuk data
+  existing dan API menjadi satu-satunya jalur validasi.
+- **Nama field & slug immutable** — mencegah rename kolom yang berisiko kehilangan data; label,
+  tipe, opsi, relasi, dan validasi tetap bisa diubah.
+- **API key di-hash** — SHA-256 + prefix untuk identifikasi; plaintext hanya sekali.
+- **Privilege per collection** — `cms.{slug}.read|write|delete`; schema & key global
+  (`cms.schema`, `cms.apikey`). Split privilege pada titik terakhir agar feature bertitik aman.
+- **DDL di luar transaksi** — MySQL auto-commit untuk DDL; validasi penuh dilakukan sebelum DDL dan
+  metadata ditulis setelahnya. Kegagalan metadata dapat diperbaiki dengan **Sync**.

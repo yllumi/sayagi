@@ -12,6 +12,10 @@ use Yllumi\Sayagi\app\controller\RedisController;
 use Yllumi\Sayagi\app\controller\PanelmenuController;
 use Yllumi\Sayagi\app\controller\ProfileController;
 use Yllumi\Sayagi\app\controller\EntryController;
+use Yllumi\Sayagi\app\controller\CmsCollectionController;
+use Yllumi\Sayagi\app\controller\CmsApiKeyController;
+use Yllumi\Sayagi\app\controller\CmsApiController;
+use Yllumi\Sayagi\app\middleware\CmsApiMiddleware;
 
 \Yllumi\Sayagi\PageRouter::init();
 
@@ -103,3 +107,47 @@ Route::post('/panel/entry/{slug}/store',    [EntryController::class, 'store']);
 Route::get( '/panel/entry/{slug}/edit',     [EntryController::class, 'edit']);
 Route::post('/panel/entry/{slug}/update',   [EntryController::class, 'update']);
 Route::post('/panel/entry/{slug}/delete',   [EntryController::class, 'delete']);
+// Dynamic Entry CRUD — upload media
+Route::post('/panel/entry/{slug}/upload',   [EntryController::class, 'upload']);
+
+// Headless CMS — schema builder
+Route::get( '/panel/cms',                   [CmsCollectionController::class, 'index']);
+Route::get( '/panel/cms/index',             [CmsCollectionController::class, 'index']);
+Route::get( '/panel/cms/data',              [CmsCollectionController::class, 'data']);
+Route::get( '/panel/cms/create',            [CmsCollectionController::class, 'create']);
+Route::post('/panel/cms/store',             [CmsCollectionController::class, 'store']);
+Route::get( '/panel/cms/edit',              [CmsCollectionController::class, 'edit']);
+Route::post('/panel/cms/update',            [CmsCollectionController::class, 'update']);
+Route::post('/panel/cms/delete',            [CmsCollectionController::class, 'delete']);
+Route::post('/panel/cms/sync',              [CmsCollectionController::class, 'sync']);
+Route::get( '/panel/cms/export',            [CmsCollectionController::class, 'export']);
+Route::post('/panel/cms/import',            [CmsCollectionController::class, 'import']);
+Route::get( '/panel/cms/apidoc',            [CmsCollectionController::class, 'apidoc']);
+
+// Headless CMS — per-client API keys
+Route::get( '/panel/cms/apikey',            [CmsApiKeyController::class, 'index']);
+Route::get( '/panel/cms/apikey/data',       [CmsApiKeyController::class, 'data']);
+Route::post('/panel/cms/apikey/store',      [CmsApiKeyController::class, 'store']);
+Route::post('/panel/cms/apikey/update',     [CmsApiKeyController::class, 'update']);
+Route::post('/panel/cms/apikey/regenerate', [CmsApiKeyController::class, 'regenerate']);
+Route::post('/panel/cms/apikey/delete',     [CmsApiKeyController::class, 'delete']);
+
+// Headless CMS — generated REST API
+$cmsApiPrefix = rtrim((string) config('plugin.yllumi.sayagi.app.cms.api_prefix', '/api/v1'), '/');
+if ($cmsApiPrefix === '') {
+    $cmsApiPrefix = '/api/v1';
+}
+
+Route::group($cmsApiPrefix, function () {
+    Route::get(   '/openapi.json',   [CmsApiController::class, 'openapi']);
+    Route::post(  '/uploads',        [CmsApiController::class, 'upload']);
+    Route::get(   '/{slug}',         [CmsApiController::class, 'index']);
+    Route::post(  '/{slug}',         [CmsApiController::class, 'store']);
+    Route::get(   '/{slug}/{id}',    [CmsApiController::class, 'show']);
+    Route::put(   '/{slug}/{id}',    [CmsApiController::class, 'update']);
+    Route::patch( '/{slug}/{id}',    [CmsApiController::class, 'update']);
+    Route::delete('/{slug}/{id}',    [CmsApiController::class, 'destroy']);
+})->middleware([CmsApiMiddleware::class]);
+
+Route::options($cmsApiPrefix, [CmsApiController::class, 'preflight']);
+Route::options($cmsApiPrefix . '/{path:.+}', [CmsApiController::class, 'preflight']);

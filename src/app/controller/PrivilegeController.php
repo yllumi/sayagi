@@ -3,6 +3,7 @@
 namespace Yllumi\Sayagi\app\controller;
 
 use Yllumi\Sayagi\attributes\RequirePrivilege;
+use Yllumi\Sayagi\libraries\Cms\CollectionManager;
 use support\Request;
 use Symfony\Component\Yaml\Yaml;
 
@@ -48,6 +49,17 @@ class PrivilegeController extends AdminController
             }
         }
 
+        // Per-collection CMS privileges are generated from the schema builder.
+        foreach (CollectionManager::dynamicPrivileges() as $feature => $actions) {
+            foreach ($actions as $privilege => $description) {
+                $flat[] = [
+                    'feature'     => $feature,
+                    'privilege'   => $privilege,
+                    'description' => $description,
+                ];
+            }
+        }
+
         return $flat;
     }
 
@@ -58,6 +70,10 @@ class PrivilegeController extends AdminController
     {
         $grouped = [];
         foreach ($flat as $item) {
+            // Dynamic per-collection privileges live only in the database.
+            if (preg_match('/^cms\.[a-z0-9_]+$/', (string) $item['feature'])) {
+                continue;
+            }
             $grouped[$item['feature']][] = [$item['privilege'] => $item['description']];
         }
         ksort($grouped);
@@ -67,6 +83,18 @@ class PrivilegeController extends AdminController
     private function makeKey(string $feature, string $privilege): string
     {
         return $feature . '.' . $privilege;
+    }
+
+    /**
+     * Per-collection CMS privileges are generated from the schema builder and
+     * cannot be edited or deleted from the YAML privilege editor.
+     */
+    private function isDynamicCmsKey(string $key): bool
+    {
+        $pos     = strrpos($key, '.');
+        $feature = $pos === false ? $key : substr($key, 0, $pos);
+
+        return (bool) preg_match('/^cms\.[a-z0-9_]+$/', $feature);
     }
 
     // -------------------------------------------------------------------------
@@ -206,6 +234,10 @@ class PrivilegeController extends AdminController
         if (!$feature)   return json(['success' => 0, 'message' => 'Feature wajib diisi.']);
         if (!$privilege) return json(['success' => 0, 'message' => 'Privilege wajib diisi.']);
 
+        if ($this->isDynamicCmsKey($oldKey)) {
+            return json(['success' => 0, 'message' => 'Privilege collection CMS dikelola otomatis oleh Schema Builder.']);
+        }
+
         $all    = $this->loadPrivileges();
         $newKey = $this->makeKey($feature, $privilege);
         $found  = false;
@@ -239,6 +271,10 @@ class PrivilegeController extends AdminController
     {
         $key = trim($request->input('key', ''));
         if (!$key) return json(['success' => 0, 'message' => 'Key tidak valid.']);
+
+        if ($this->isDynamicCmsKey($key)) {
+            return json(['success' => 0, 'message' => 'Privilege collection CMS dikelola otomatis oleh Schema Builder.']);
+        }
 
         $all   = $this->loadPrivileges();
         $found = false;

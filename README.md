@@ -1,6 +1,6 @@
 # yllumi/sayagi
 
-Panel administrasi siap pakai untuk framework [Webman](https://www.workerman.net/webman). Menyediakan autentikasi, manajemen pengguna, role & privilege berbasis YAML, dynamic entry CRUD, manajemen menu, pengaturan aplikasi, Redis browser, dan email sender — semua terintegrasi dalam satu package.
+Panel administrasi siap pakai untuk framework [Webman](https://www.workerman.net/webman). Menyediakan autentikasi, manajemen pengguna, role & privilege berbasis YAML, **headless CMS** (schema builder + REST API otomatis), dynamic entry CRUD, manajemen menu, pengaturan aplikasi, Redis browser, dan email sender — semua terintegrasi dalam satu package.
 
 > Dokumentasi arsitektur internal: [ARCHITECTURE.md](ARCHITECTURE.md)
 
@@ -11,6 +11,7 @@ Panel administrasi siap pakai untuk framework [Webman](https://www.workerman.net
 - **Autentikasi** — login, logout, lupa/reset password, registrasi opsional, CAPTCHA
 - **Manajemen User & Role** — CRUD lengkap dengan filter status/role, pencarian, dan sorting kolom
 - **Privilege berbasis YAML** — definisi `feature.action` + guard deklaratif `#[RequirePrivilege]`
+- **Headless CMS** — schema builder GUI, tabel database otomatis, entry CRUD, dan REST API per collection
 - **Dynamic Entry CRUD** — CRUD generik dari schema YAML tanpa menulis controller
 - **Menu Panel** — konfigurasi sidebar menu via UI, difilter berdasarkan privilege
 - **Settings** — pengaturan aplikasi/tema/emailer via YAML + UI (tersimpan di DB + cache)
@@ -198,7 +199,9 @@ class ProductController extends AdminController
 
 Format privilege `feature.action` (mis. `user.read`, `role.write`). User dengan `role_id = 1` (Super) lolos semua pemeriksaan. Cek manual di kode: `isAllow('user.write')`.
 
-### Dynamic Entry CRUD
+### Dynamic Entry CRUD (schema YAML)
+
+> Untuk collection baru, gunakan **Headless CMS** di bawah — schema disimpan di database, tabel dibuat otomatis, dan API tersedia. Schema YAML tetap didukung untuk kompatibilitas.
 
 Buat CRUD lengkap cukup dengan schema YAML di `plugin/{nama}/panel/entry/{slug}.yml`:
 
@@ -232,6 +235,145 @@ Field dengan `relation` otomatis di-LEFT JOIN saat menampilkan data. Route otoma
 /panel/entry/mahasiswa/update   → update
 /panel/entry/mahasiswa/delete   → hapus
 ```
+
+### Headless CMS
+
+Fitur CMS headless lengkap: definisikan collection dan field lewat GUI, tabel database dibuat otomatis, data dikelola dari panel, dan REST API langsung tersedia untuk setiap collection.
+
+#### Schema Builder
+
+Buka `/panel/cms` → **Tambah Collection**.
+
+- **Collection** — nama, slug (dipakai di URL panel & API), deskripsi, icon, sort default.
+- **Field** — nama kolom, label, tipe form, tipe DB, length/scale, default, placeholder, deskripsi, `required`, `unique`, `index`, `searchable`, `table_display`, `showif`.
+- **Opsi** — untuk `select`, `radio`, `checkbox`, `switch` (key → label).
+- **Relasi** — pilih collection tujuan + field display; nilai relasi disimpan sebagai ID dan di-LEFT JOIN saat listing.
+- **API/Soft delete/Timestamps** — bisa diaktifkan per collection.
+
+Saat disimpan, tabel fisik `cms_{slug}` dibuat/diubah otomatis memakai schema builder Illuminate:
+
+| Perubahan | Aksi DDL |
+|---|---|
+| Collection baru | `CREATE TABLE` + kolom + index |
+| Field baru | `ADD COLUMN` |
+| Tipe/length/default berubah | `MODIFY COLUMN` |
+| Field dihapus | `DROP COLUMN` — hanya setelah konfirmasi |
+| Kolom hilang secara manual | tombol **Sync** menambahkan kembali |
+
+Semua kolom dibuat *nullable*; aturan `required` divalidasi di aplikasi agar perubahan schema aman untuk data existing. Slug, nama field, dan nama tabel tidak dapat diubah setelah collection dibuat.
+
+**Tipe form:** `text`, `textarea`, `email`, `number`, `select`, `radio`, `checkbox`, `switch`, `date`, `color`, `image`, `mask`, `code`, `relation`.
+
+**Tipe DB:** `string`, `text`, `longtext`, `integer`, `bigint`, `decimal`, `boolean`, `date`, `datetime`, `time`, `json`.
+
+#### Entry CRUD di Panel
+
+Menu **Konten (CMS)** menampilkan collection yang boleh diakses user. Halaman `/panel/entry/{slug}` menyediakan list, pencarian, pagination, tambah, edit, hapus (soft delete), dan upload gambar.
+
+| Privilege | Fungsi |
+|---|---|
+| `cms.schema` | Kelola collection, field, tabel, import/export YAML |
+| `cms.apikey` | Kelola API key client |
+| `cms.{slug}.read` | Lihat & cari entry collection |
+| `cms.{slug}.write` | Tambah/ubah entry + upload media |
+| `cms.{slug}.delete` | Hapus entry |
+
+Privilege per collection dibuat otomatis dan muncul di editor Role. Super admin (`role_id = 1`) melewati semua pemeriksaan.
+
+#### REST API
+
+Base URL: `/api/v1`. API key dibuat di `/panel/cms/apikey` (per client).
+
+```http
+GET    /api/v1/{slug}          # list + pagination/filter/sort
+GET    /api/v1/{slug}/{id}     # detail
+POST   /api/v1/{slug}          # create
+PUT    /api/v1/{slug}/{id}     # replace
+PATCH  /api/v1/{slug}/{id}     # partial update
+DELETE /api/v1/{slug}/{id}     # soft delete (force=1 untuk permanen)
+POST   /api/v1/uploads         # upload media (multipart, field "file")
+GET    /api/v1/openapi.json    # OpenAPI 3.0 (publik)
+```
+
+**Autentikasi** — header `X-API-Key: <key>`, `Authorization: Bearer <key>`, atau `?api_key=<key>`.
+
+Setiap key memiliki:
+
+- **Scope** — `read`, `write`, `delete` (bisa dipilih sebagian).
+- **Collection** — semua collection atau dibatasi ke collection tertentu.
+- **Expiry** — opsional; key bisa dinonaktifkan/di-regenerate kapan saja.
+- Key disimpan sebagai hash SHA-256; plaintext hanya ditampilkan sekali saat generate/regenerate.
+
+**Query parameter list:**
+
+| Parameter | Contoh | Keterangan |
+|---|---|---|
+| `page`, `per_page` | `page=2&per_page=25` | Maksimal 200 per halaman |
+| `q` | `q=webman` | Cari di field `searchable` |
+| `sort`, `dir` | `sort=-created_at` | `-` = descending |
+| `fields` | `fields=id,title` | Batasi atribut response |
+| `expand` | `expand=kategori` | Relasi menjadi object |
+| `include_deleted` | `include_deleted=1` | Sertakan soft-deleted |
+| `filter` | `filter[status]=published` | Operator: `eq, neq, gt, gte, lt, lte, like, in, not_in, null, not_null` |
+
+Contoh:
+
+```bash
+curl -H "X-API-Key: cms_xxxxxxxx" \
+  "http://localhost:8787/api/v1/artikel?filter[status]=published&sort=-created_at&expand=kategori&per_page=5"
+```
+
+Response list:
+
+```json
+{
+  "success": true,
+  "data": [{ "id": 1, "title": "…", "kategori": { "id": 2, "name": "Teknologi" } }],
+  "meta": { "current_page": 1, "per_page": 5, "total": 1, "last_page": 1 }
+}
+```
+
+Error memakai status HTTP yang sesuai (`401`, `403`, `404`, `422`, `500`) dengan body `{"success": false, "error": "validation_error", "message": "…", "errors": {…}}`.
+
+**OpenAPI & dokumentasi** — `GET /api/v1/openapi.json` dan halaman Swagger UI di `/panel/cms/apidoc`.
+
+**Upload media** — endpoint `POST /api/v1/uploads` menerima `multipart/form-data` field `file`. Format yang diizinkan: JPEG, PNG, WebP, GIF, AVIF, PDF (maksimal 10 MB, dapat diubah via config). File disimpan di `public/uploads/cms/{Y}/{m}/` dengan nama acak. SVG ditolak.
+
+#### Import / Export YAML
+
+- Schema DB dapat diunduh sebagai YAML (`/panel/cms/export?slug=...`) untuk version control.
+- YAML lama dapat diimpor lewat tombol **Import YAML** atau `POST /panel/cms/import`, lalu dikelola sebagai collection DB.
+- Selama belum diimpor, schema YAML lama tetap muncul di daftar (badge **YAML**), CRUD panel tetap berjalan, tetapi API belum aktif untuk collection tersebut (set `api: true` lalu import).
+
+#### Tabel & Konfigurasi
+
+Migrasi `20261202090000_create_cms_tables.php` membuat:
+
+| Tabel | Isi |
+|---|---|
+| `mein_cms_collections` | Definisi collection (slug, tabel, opsi API/soft delete/timestamps) |
+| `mein_cms_fields` | Definisi field + opsi JSON, relasi, showif |
+| `mein_cms_api_keys` | Hash API key per client, scope, collection, expiry |
+
+Nama tabel dapat diubah lewat `panelTable()` (`config/plugin/yllumi/sayagi/app.php` → `tables.cms_*`). Opsi CMS lain:
+
+```php
+'cms' => [
+    'table_prefix'     => 'cms_',
+    'api_prefix'       => '/api/v1',
+    'cors_origin'      => '*',
+    'upload_max_bytes' => 10 * 1024 * 1024,
+],
+```
+
+> **Upgrade dari versi sebelumnya:** file `config/plugin/yllumi/sayagi/route.php` yang sudah ter-publish tidak ditimpa otomatis. Salin/merge blok route CMS dari `vendor/yllumi/sayagi/src/config/route.php`, lalu jalankan `php webman migrate sayagi`.
+
+#### Keamanan
+
+- DDL hanya dijalankan pada tabel ber-prefix `cms_`; tabel legacy tidak pernah diubah otomatis.
+- Nama tabel collection tidak boleh bertabrakan dengan tabel panel/core.
+- Upload memverifikasi MIME sebenarnya (finfo), bukan ekstensi, dan memakai nama file acak.
+- Semua endpoint API di-rate-limit oleh reverse proxy bila diperlukan; API key dapat dibatasi per collection dan kedaluwarsa.
 
 ### FormBuilder
 

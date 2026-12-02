@@ -1,32 +1,46 @@
 <?php
-// Build column definitions for Alpine from schema
 $columns = [];
-foreach ($schema['fields'] as $fieldDef) {
-    $col = [
-        'field' => $fieldDef['field'],
-        'label' => $fieldDef['label'] ?? $fieldDef['field'],
-        'type'  => $fieldDef['form'] ?? 'text',
-    ];
-    if (isset($fieldDef['options'])) {
-        $col['options'] = $fieldDef['options'];
+foreach ($collection['fields'] as $field) {
+    if (empty($field['table_display'])) {
+        continue;
     }
-    if (!empty($fieldDef['relation']['table'])) {
-        $col['displayField'] = $fieldDef['field'] . '_display';
+    $col = [
+        'field' => $field['field'],
+        'label' => $field['label'] ?: $field['field'],
+        'type'  => $field['type'],
+    ];
+    if ($field['options'] !== []) {
+        $col['options'] = $field['options'];
+    }
+    if (!empty($field['relation']['table'])) {
+        $col['displayField'] = $field['field'] . '_display';
+    }
+    if ($field['type'] === 'image') {
+        $col['image'] = true;
     }
     $columns[] = $col;
 }
-$columnsJson = json_encode($columns, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-$entrySlug   = $slug;
-$entryName   = $schema['name'] ?? ucfirst($slug);
+if ($columns === []) {
+    foreach ($collection['fields'] as $field) {
+        $columns[] = ['field' => $field['field'], 'label' => $field['label'] ?: $field['field'], 'type' => $field['type']];
+    }
+}
+$columnsJson = json_encode($columns, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+$baseUrl     = site_url('/panel/entry/' . $slug);
+$entryName   = $collection['name'];
+$canWrite    = cmsCan($slug, 'write');
+$canDelete   = cmsCan($slug, 'delete');
 ?>
 <div class="content" x-data="entryApp()">
 
     <div class="page-heading mb-3">
         <div class="d-flex justify-content-between align-items-center">
-            <h3><?= $page_title ?></h3>
-            <a href="/app/entry/<?= $entrySlug ?>/create" class="btn btn-primary btn-sm">
-                <i class="bi bi-plus-lg me-1"></i>Tambah <?= $entryName ?>
-            </a>
+            <h3><?= htmlspecialchars($page_title) ?></h3>
+            <?php if ($canWrite) : ?>
+                <a href="<?= $baseUrl ?>/create" class="btn btn-primary btn-sm">
+                    <i class="bi bi-plus-lg me-1"></i>Tambah <?= htmlspecialchars($entryName) ?>
+                </a>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -34,7 +48,6 @@ $entryName   = $schema['name'] ?? ucfirst($slug);
         <div class="card">
             <div class="card-body">
 
-                <!-- Toolbar -->
                 <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
                     <div class="d-flex align-items-center gap-2">
                         <span class="text-muted">Tampilkan</span>
@@ -57,7 +70,6 @@ $entryName   = $schema['name'] ?? ucfirst($slug);
                     </div>
                 </div>
 
-                <!-- Table -->
                 <div class="table-responsive">
                     <table class="table table-hover align-middle mb-0">
                         <thead class="table-light">
@@ -95,14 +107,28 @@ $entryName   = $schema['name'] ?? ucfirst($slug);
                                 <tr>
                                     <td class="text-muted" x-text="(page - 1) * perPage + i + 1"></td>
                                     <template x-for="col in columns" :key="col.field">
-                                        <td style="max-width:200px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">
-                                            <template x-if="col.options">
-                                                <span x-text="col.options[row[col.field]] ?? row[col.field]"></span>
+                                        <td style="max-width:220px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">
+                                            <template x-if="col.image">
+                                                <template x-if="row[col.field]">
+                                                    <a :href="row[col.field]" target="_blank">
+                                                        <img :src="row[col.field]" alt="" style="height:34px;width:auto;border-radius:4px">
+                                                    </a>
+                                                </template>
                                             </template>
                                             <template x-if="col.displayField">
                                                 <span x-text="row[col.displayField] ?? '—'"></span>
                                             </template>
-                                            <template x-if="!col.options && !col.displayField">
+                                            <template x-if="!col.image && !col.displayField && col.options">
+                                                <span x-text="displayOption(col, row[col.field])"></span>
+                                            </template>
+                                            <template x-if="!col.image && !col.displayField && !col.options && col.type === 'switch'">
+                                                <span class="badge" :class="String(row[col.field]) === '1' ? 'text-bg-success' : 'text-bg-secondary'"
+                                                    x-text="String(row[col.field]) === '1' ? 'Ya' : 'Tidak'"></span>
+                                            </template>
+                                            <template x-if="!col.image && !col.displayField && !col.options && col.type === 'checkbox'">
+                                                <span x-text="displayCheckbox(col, row[col.field])"></span>
+                                            </template>
+                                            <template x-if="!col.image && !col.displayField && !col.options && col.type !== 'switch' && col.type !== 'checkbox'">
                                                 <span x-text="row[col.field] ?? '—'"></span>
                                             </template>
                                         </td>
@@ -112,7 +138,7 @@ $entryName   = $schema['name'] ?? ucfirst($slug);
                                             class="btn btn-sm btn-warning" title="Edit">
                                             <i class="bi bi-pencil"></i>
                                         </a>
-                                        <button class="btn btn-sm btn-danger ms-1"
+                                        <button x-show="canDelete" class="btn btn-sm btn-danger ms-1"
                                             @click="hapus(row)" title="Hapus">
                                             <i class="bi bi-trash"></i>
                                         </button>
@@ -124,7 +150,6 @@ $entryName   = $schema['name'] ?? ucfirst($slug);
                     </table>
                 </div>
 
-                <!-- Pagination -->
                 <div class="d-flex justify-content-between align-items-center mt-3 flex-wrap gap-2"
                     x-show="!loading && filtered > 0">
                     <div class="text-muted" style="font-size:13px">
@@ -132,9 +157,6 @@ $entryName   = $schema['name'] ?? ucfirst($slug);
                         <strong x-text="(page - 1) * perPage + 1"></strong>–<strong
                             x-text="Math.min(page * perPage, filtered)"></strong>
                         dari <strong x-text="filtered"></strong> data
-                        <template x-if="search">
-                            <span> (dari <strong x-text="total"></strong> total)</span>
-                        </template>
                     </div>
                     <nav>
                         <ul class="pagination pagination-sm mb-0">
@@ -157,7 +179,6 @@ $entryName   = $schema['name'] ?? ucfirst($slug);
         </div>
     </div>
 
-    <!-- Toast container -->
     <div id="entryToast" class="toast-container position-fixed bottom-0 end-0 p-3" style="z-index:9999"></div>
 
 </div>
@@ -165,16 +186,17 @@ $entryName   = $schema['name'] ?? ucfirst($slug);
 <script>
 function entryApp() {
     return {
-        columns:  <?= $columnsJson ?>,
-        baseUrl:  '/app/entry/<?= $entrySlug ?>',
-        rows:     [],
-        total:    0,
-        filtered: 0,
-        pages:    1,
-        page:     1,
-        perPage:  10,
-        search:   '',
-        loading:  false,
+        columns:   <?= $columnsJson ?>,
+        baseUrl:   <?= json_encode($baseUrl) ?>,
+        canDelete: <?= $canDelete ? 'true' : 'false' ?>,
+        rows:      [],
+        total:     0,
+        filtered:  0,
+        pages:     1,
+        page:      1,
+        perPage:   10,
+        search:    '',
+        loading:   false,
 
         get pageRange() {
             const delta = 2, range = [];
@@ -228,6 +250,16 @@ function entryApp() {
             } catch {
                 this.toast('Gagal menghapus data.', 'danger');
             }
+        },
+
+        displayOption(col, value) {
+            if (value === null || value === undefined || value === '') return '—';
+            return col.options[value] ?? value;
+        },
+
+        displayCheckbox(col, value) {
+            if (!value) return '—';
+            return String(value).split(',').filter(Boolean).map(v => col.options[v] ?? v).join(', ');
         },
 
         toast(msg, type = 'success') {

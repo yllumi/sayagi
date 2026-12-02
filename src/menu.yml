@@ -9,6 +9,34 @@
   privilege: dashboard.read
   children: {  }
 -
+  id: menu_cms
+  label: 'Konten (CMS)'
+  module: cms
+  submodule: null
+  icon: 'bi bi-collection'
+  url: '#'
+  target: null
+  dynamic: cms
+  children:
+    -
+      id: menu_cms_schema
+      label: 'Schema Builder'
+      module: cms
+      submodule: cms
+      icon: 'bi bi-diagram-3'
+      url: /panel/cms
+      target: null
+      privilege: cms.schema
+    -
+      id: menu_cms_apikey
+      label: 'API Keys'
+      module: cms
+      submodule: apikey
+      icon: 'bi bi-key'
+      url: /panel/cms/apikey
+      target: null
+      privilege: cms.apikey
+-
   id: menu_69d223a8a20e66
   label: Pengguna
   module: user

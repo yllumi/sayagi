@@ -22,3 +22,6 @@ user:
   - { write: 'Write modification of user data' }
   - { delete: 'Delete user records' }
   - { set_role: 'Assign roles to users' }
+cms:
+  - { schema: 'Manage CMS collections, fields and physical tables' }
+  - { apikey: 'Manage CMS API keys' }

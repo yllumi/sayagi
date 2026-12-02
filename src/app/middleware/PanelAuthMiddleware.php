@@ -41,7 +41,7 @@ class PanelAuthMiddleware implements MiddlewareInterface
                 $rp = $attr->newInstance();
 
                 if (!isAllow($rp->privilege, $rp->whitelistIds)) {
-                    return view('errors/404');
+                    return response(cell('errors/404', [], 'yllumi/sayagi'), 404);
                 }
             }
         }

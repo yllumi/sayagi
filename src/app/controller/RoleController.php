@@ -5,6 +5,7 @@ namespace Yllumi\Sayagi\app\controller;
 use support\Request;
 use support\Db;
 use Symfony\Component\Yaml\Yaml;
+use Yllumi\Sayagi\libraries\Cms\CollectionManager;
 
 class RoleController extends AdminController
 {
@@ -33,6 +34,14 @@ class RoleController extends AdminController
                 }
             }
         }
+
+        // Per-collection CMS privileges (cms.{slug}.read|write|delete).
+        foreach (CollectionManager::dynamicPrivileges() as $feature => $actions) {
+            foreach ($actions as $privilege => $description) {
+                $grouped[$feature][$feature . '.' . $privilege] = $description;
+            }
+        }
+
         return $grouped;
     }
 
@@ -242,10 +251,11 @@ class RoleController extends AdminController
 
         if (!$privs) return;
 
-        // Each $priv is a composite "feature.privilege" string
+        // Each $priv is a composite "feature.privilege" string. Features may
+        // contain dots (e.g. "cms.articles.read"), so split at the LAST dot.
         $insert = [];
         foreach ($privs as $composite) {
-            $dotPos = strpos($composite, '.');
+            $dotPos = strrpos($composite, '.');
             if ($dotPos === false) continue;
             $feature  = substr($composite, 0, $dotPos);
             $privilege = substr($composite, $dotPos + 1);

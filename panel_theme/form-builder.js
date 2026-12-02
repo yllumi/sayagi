@@ -112,6 +112,38 @@
     }
 
     // =========================================
+    // Image upload helper (used by ImageField)
+    // =========================================
+    async function uploadImage(input, url, fieldName) {
+        if (!input || !input.files || !input.files.length) return;
+
+        const alpineEl = input.closest('[x-data]');
+        const formData = new FormData();
+        formData.append('file', input.files[0]);
+
+        try {
+            const res = await axios.post(url, formData, {
+                headers: { 'Content-Type': 'multipart/form-data' },
+            });
+
+            if (res.data && res.data.success && res.data.data) {
+                if (alpineEl && window.Alpine) {
+                    const data = Alpine.$data(alpineEl);
+                    if (data && data.fields) {
+                        data.fields[fieldName] = res.data.data.url;
+                    }
+                }
+            } else {
+                alert((res.data && res.data.message) || 'Upload gagal.');
+            }
+        } catch (e) {
+            alert('Upload gagal.');
+        } finally {
+            input.value = '';
+        }
+    }
+
+    // =========================================
     // Public API
     // =========================================
     window.FormBuilder = {
@@ -119,6 +151,7 @@
         initAceEditors: (container) => initAllAceEditors(container),
         initDateFields: (container) => initAllDateFields(container),
         syncDateFields: (container) => syncDateFields(container),
+        uploadImage:    (input, url, fieldName) => uploadImage(input, url, fieldName),
     };
 
     // Auto-init begitu DOM siap

@@ -4,7 +4,7 @@
         <nav aria-label="breadcrumb">
             <ol class="breadcrumb mb-1">
                 <li class="breadcrumb-item">
-                    <a href="<?= $backUrl ?>"><?= $schema['name'] ?? 'Data' ?></a>
+                    <a href="<?= $backUrl ?>"><?= htmlspecialchars($collection['name'] ?? 'Data') ?></a>
                 </li>
                 <li class="breadcrumb-item active"><?= $page_title ?></li>
             </ol>

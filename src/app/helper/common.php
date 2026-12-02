@@ -26,6 +26,9 @@ if (!function_exists('panelTable')) {
             'user_profile'    => 'mein_user_profile',
             'roles'           => 'mein_roles',
             'role_privileges' => 'mein_role_privileges',
+            'cms_collections' => 'mein_cms_collections',
+            'cms_fields'      => 'mein_cms_fields',
+            'cms_api_keys'    => 'mein_cms_api_keys',
         ];
 
         $name = config('plugin.yllumi.sayagi.app.tables.' . $key);
@@ -47,6 +50,11 @@ function sidebarMenus()
 
     $filtered = [];
     foreach ($menus as $menu) {
+        // Inject DB/YAML-driven children (e.g. CMS collections).
+        if (($menu['dynamic'] ?? null) === 'cms') {
+            $menu['children'] = array_merge($menu['children'] ?? [], cmsMenuChildren());
+        }
+
         // Filter children by privilege
         if (!empty($menu['children'])) {
             $menu['children'] = array_values(array_filter(
@@ -331,8 +339,12 @@ function isAllow($privilege, $whiteListIDs = [])
         return true;
     }
 
-    // Breakdown feature and privilege
-    [$feature, $action] = explode('.', $privilege);
+    // Breakdown feature and privilege. Privilege names may contain dots
+    // (e.g. per-collection "cms.articles.read"), so the LAST segment is the
+    // action and everything before it is the feature.
+    $parts   = explode('.', (string) $privilege);
+    $action  = array_pop($parts);
+    $feature = implode('.', $parts);
     
     // Check if user has the required privilege feature
     $userPrivileges = rolePrivileges($role_id ?? 0);
@@ -341,6 +353,53 @@ function isAllow($privilege, $whiteListIDs = [])
     }
 
     return false;
+}
+
+if (!function_exists('cmsCan')) {
+    /**
+     * Check a per-collection CMS privilege, e.g. cmsCan('articles', 'write')
+     * resolves to "cms.articles.write".
+     */
+    function cmsCan(string $slug, string $action): bool
+    {
+        return isAllow('cms.' . $slug . '.' . $action);
+    }
+}
+
+if (!function_exists('cmsMenuChildren')) {
+    /**
+     * Build sidebar children for every collection the current user may read.
+     * Returns [] when the CMS tables are not installed yet.
+     */
+    function cmsMenuChildren(): array
+    {
+        try {
+            $manager  = new \Yllumi\Sayagi\libraries\Cms\CollectionManager();
+            $children = [];
+
+            foreach ($manager->all() as $collection) {
+                $slug = (string) ($collection['slug'] ?? '');
+                if ($slug === '' || !cmsCan($slug, 'read')) {
+                    continue;
+                }
+
+                $children[] = [
+                    'id'        => 'cms_entry_' . $slug,
+                    'label'     => $collection['name'] ?? $slug,
+                    'module'    => 'cms',
+                    'submodule' => 'entry-' . $slug,
+                    'icon'      => $collection['icon'] ?: 'bi bi-collection',
+                    'url'       => '/panel/entry/' . $slug,
+                    'target'    => null,
+                    'privilege' => 'cms.' . $slug . '.read',
+                ];
+            }
+
+            return $children;
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
 }
 
 function rolePrivileges($roleId)
