@@ -401,9 +401,22 @@ html[data-bs-theme="dark"] .dropdown-divider {
 /* ---- Avatar crop editor (modal injected by avatar-uploader.js) ---- */
 .avatar-crop-modal .modal-dialog {
   max-width: 27rem;
+  margin: .75rem auto;
+}
+.avatar-crop-modal .modal-content {
+  max-height: calc(100vh - 1.5rem);
+  max-height: calc(100dvh - 1.5rem);
+}
+.avatar-crop-modal .modal-body {
+  overflow-y: auto;
 }
 .avatar-crop-stage {
-  height: 320px;
+  /* Square stage stays inside short viewports instead of pushing the modal
+     past the screen, which made the crop popup look excessively tall. */
+  width: min(100%, 300px, 44vh);
+  width: min(100%, 300px, 44dvh);
+  aspect-ratio: 1 / 1;
+  margin: 0 auto;
   background: #0f172a;
   border-radius: .65rem;
   overflow: hidden;
@@ -413,13 +426,15 @@ html[data-bs-theme="dark"] .dropdown-divider {
   display: block;
   margin: 0 auto;
   max-width: 100%;
-  max-height: 320px;
+  max-height: 100%;
+  object-fit: contain;
 }
 .avatar-crop-toolbar {
   display: flex;
   align-items: center;
   gap: .6rem;
   margin-top: .85rem;
+  flex-wrap: wrap;
 }
 .avatar-crop-icon {
   color: #8a93a6;
@@ -427,20 +442,12 @@ html[data-bs-theme="dark"] .dropdown-divider {
   line-height: 1;
 }
 .avatar-crop-toolbar .form-range {
-  flex: 1 1 auto;
+  flex: 1 1 6rem;
+  width: auto;
   min-width: 5rem;
 }
 @media (max-width: 575.98px) {
   .avatar-crop-modal .modal-dialog {
-    max-width: 92vw;
-    margin-left: auto;
-    margin-right: auto;
-  }
-  .avatar-crop-stage {
-    height: 62vw;
-    max-height: 320px;
-  }
-  .avatar-crop-stage .avatar-crop-image {
-    max-height: 62vw;
+    max-width: 94vw;
   }
 }

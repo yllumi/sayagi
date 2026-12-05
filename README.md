@@ -162,7 +162,22 @@ Setiap user yang login bisa mengubah profilnya sendiri di **`/panel/profile`** (
 | POST | `/panel/user/avatar` | Unggah avatar user lain (`user.write`, kirim `id`) |
 | POST | `/panel/user/avatar/delete` | Hapus avatar user lain (`user.write`, kirim `id`) |
 
-Avatar diproses `Yllumi\Sayagi\libraries\AvatarUploader`: validasi MIME (JPG/PNG/WebP/AVIF, maks 3 MB), re-encode GD untuk membuang EXIF, center-crop persegi maks 512 px, lalu disimpan sebagai WebP di `public/uploads/avatars/{Y}/{m}/`. Path relatif disimpan di `mein_users.avatar`.
+Avatar diproses `Yllumi\Sayagi\libraries\AvatarUploader`: validasi MIME (JPG/PNG/WebP/AVIF, maks 3 MB), re-encode GD untuk membuang EXIF, center-crop persegi maks 512 px, lalu disimpan sebagai WebP di `public/uploads/avatars/{Y}/{m}/` (otomatis fallback ke JPEG bila build GD tidak punya encoder WebP). Path relatif disimpan di `mein_users.avatar`.
+
+> Aset panel (`public/panel_theme/app-ext.css`, `avatar-uploader.js`, dst.) adalah berkas milik package dan **disegarkan otomatis** saat `composer update yllumi/sayagi` — file yang isinya berubah akan ditimpa. Simpan kustomisasi tampilan project di `public/theme/`, bukan `public/panel_theme/`.
+
+#### Troubleshooting upload avatar
+
+Server mengembalikan pesan penyebab yang spesifik (bukan "terjadi kesalahan" generik). Beberapa kasus yang umum di project lain:
+
+| Pesan / gejala | Penyebab | Solusi |
+|---|---|---|
+| `Ekstensi PHP GD tidak aktif di server...` | ekstensi GD belum terpasang | install & aktifkan `ext-gd` |
+| `Format ... tidak didukung GD di server ini` | build GD tanpa decoder AVIF/WebP | unggah JPG/PNG, atau build GD lengkap |
+| `Folder avatar tidak dapat dibuat/ditulis...` | permission `public/uploads` | `chmod -R 755 public/uploads` (pemilik = user server) |
+| `Folder sementara untuk upload tidak tersedia...` | `upload_tmp_dir` / `sys_temp_dir` tidak valid | perbaiki konfigurasi PHP |
+| `kolom avatar belum ada pada tabel user` | migrasi belum dijalankan | `php webman migrate sayagi` |
+| HTTP 413 / koneksi terputus | body melebihi `max_package_size` | sesuaikan `max_package_size` di `config/server.php` |
 
 Untuk form sendiri, gunakan partial siap pakai (preview, drag-drop, hapus, fallback inisial):
 

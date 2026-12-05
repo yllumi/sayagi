@@ -50,7 +50,9 @@ class Install extends Command
         self::copyDirectory($packageSrc . '/settings', $targetDir . '/settings', $log);
 
         // Publish admin panel theme assets → public/panel_theme/
-        self::copyDirectory($packageRoot . '/panel_theme', $projectRoot . '/public/panel_theme', $log);
+        // Theme assets are package-owned, so refresh them on every update;
+        // otherwise projects keep stale CSS/JS after upgrading sayagi.
+        self::copyDirectory($packageRoot . '/panel_theme', $projectRoot . '/public/panel_theme', $log, true);
 
         // Publish frontend SPA page theme → public/page_theme/
         self::copyDirectory($packageRoot . '/page_theme', $projectRoot . '/public/page_theme', $log);
@@ -155,14 +157,28 @@ class Install extends Command
         };
     }
 
-    protected static function copyFile(string $src, string $dest, callable $log): void
+    /**
+     * @param bool $overwrite Replace an existing destination when its content
+     *                        differs (used for package-owned theme assets).
+     */
+    protected static function copyFile(string $src, string $dest, callable $log, bool $overwrite = false): void
     {
         if (!is_file($src)) {
             return;
         }
 
         if (is_file($dest)) {
-            $log('<comment>[sayagi]</comment> Skipped (exists): ' . basename($dest));
+            if (! $overwrite) {
+                $log('<comment>[sayagi]</comment> Skipped (exists): ' . basename($dest));
+                return;
+            }
+
+            if (filesize($src) === filesize($dest) && md5_file($src) === md5_file($dest)) {
+                return;
+            }
+
+            copy($src, $dest);
+            $log('<info>[sayagi]</info> Updated: ' . $dest);
             return;
         }
 
@@ -170,7 +186,7 @@ class Install extends Command
         $log('<info>[sayagi]</info> Published: ' . $dest);
     }
 
-    protected static function copyDirectory(string $src, string $dest, callable $log): void
+    protected static function copyDirectory(string $src, string $dest, callable $log, bool $overwrite = false): void
     {
         if (!is_dir($src)) {
             return;
@@ -189,8 +205,8 @@ class Install extends Command
             $destPath = $dest . '/' . $item;
 
             is_dir($srcPath)
-                ? self::copyDirectory($srcPath, $destPath, $log)
-                : self::copyFile($srcPath, $destPath, $log);
+                ? self::copyDirectory($srcPath, $destPath, $log, $overwrite)
+                : self::copyFile($srcPath, $destPath, $log, $overwrite);
         }
     }
 }

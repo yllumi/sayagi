@@ -29,6 +29,86 @@
         }
     };
 
+    const formatBytes = (bytes) => {
+        if (!bytes) return '0 B';
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB';
+
+        return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    };
+
+    const cropError = (code, message) => Object.assign(new Error(message), { code });
+
+    const RETRY_HINT = 'Muat ulang halaman lalu coba lagi. Jika masih gagal, hubungi administrator.';
+
+    const httpStatusMessage = (status, redirected = false) => {
+        if (redirected) {
+            return 'Sesi Anda berakhir. Muat ulang halaman lalu masuk kembali.';
+        }
+
+        switch (status) {
+            case 401:
+            case 403:
+                return 'Sesi Anda berakhir atau Anda tidak memiliki akses. Muat ulang halaman lalu masuk kembali.';
+            case 413:
+                return 'Ukuran berkas melebihi batas server. Perkecil gambar lalu coba lagi.';
+            case 419:
+                return 'Sesi kedaluwarsa. Muat ulang halaman lalu coba lagi.';
+            case 500:
+            case 502:
+            case 503:
+                return `Server gagal memproses avatar (HTTP ${status}). Periksa log server untuk detail.`;
+            default:
+                return `Server menolak permintaan avatar (HTTP ${status}). ${RETRY_HINT}`;
+        }
+    };
+
+    /**
+     * Parse a panel JSON response and turn HTML error pages, login redirects
+     * and non-2xx statuses into messages that explain what actually failed.
+     */
+    const readJson = async (response) => {
+        const text = await response.text();
+        let data = null;
+
+        if (text) {
+            try {
+                data = JSON.parse(text);
+            } catch (error) {
+                data = null;
+            }
+        }
+
+        if (!response.ok) {
+            if (data && typeof data.message === 'string' && data.message !== '') {
+                throw new Error(data.message);
+            }
+            throw new Error(httpStatusMessage(response.status, response.redirected));
+        }
+
+        if (response.redirected) {
+            throw new Error(httpStatusMessage(response.status, true));
+        }
+
+        if (!data || typeof data !== 'object') {
+            const type = response.headers.get('content-type') || '';
+            if (type.includes('text/html')) {
+                throw new Error('Server mengembalikan halaman HTML, bukan data avatar. Sesi mungkin berakhir — muat ulang halaman lalu masuk kembali.');
+            }
+            throw new Error(`Respons server tidak dapat dibaca (HTTP ${response.status}). ${RETRY_HINT}`);
+        }
+
+        return data;
+    };
+
+    const requestErrorMessage = (error, fallback) => {
+        if (error instanceof TypeError) {
+            return 'Tidak dapat menghubungi server. Periksa koneksi lalu coba lagi — unggahan juga bisa terputus bila melebihi batas ukuran server.';
+        }
+
+        return (error && error.message) || fallback;
+    };
+
     // ---- Crop editor -----------------------------------------------------
 
     let cropperLoader = null;
@@ -58,9 +138,9 @@
                     resolve(window.Cropper);
                     return;
                 }
-                reject(new Error('Cropper is not available'));
+                reject(cropError('cropper_unavailable', 'Cropper dimuat tetapi tidak tersedia.'));
             };
-            script.onerror = () => reject(new Error('Cropper failed to load'));
+            script.onerror = () => reject(cropError('cropper_unavailable', 'Cropper gagal dimuat dari CDN.'));
             document.head.appendChild(script);
         }).catch((error) => {
             // Allow a retry on the next attempt instead of caching the failure.
@@ -169,7 +249,7 @@
                         <button type="button" class="btn btn-outline-secondary avatar-crop-reset" title="Reset posisi"><i class="bi bi-arrow-repeat"></i></button>
                     </div>
                 </div>
-                <p class="form-text mb-0 mt-2">Geser gambar untuk memilih bagian yang terlihat, gunakan slider untuk zoom. Hasil disimpan 512×512 piksel.</p>
+                <p class="form-text mb-0 mt-2">Geser untuk memilih area, slider untuk zoom. Hasil 512×512 piksel.</p>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
@@ -216,9 +296,14 @@
                     height: CROP_SIZE,
                     imageSmoothingQuality: 'high',
                 });
-                settleCrop(canvas ? await canvasToFile(canvas) : null);
+                const cropped = canvas ? await canvasToFile(canvas) : null;
+                if (!cropped) {
+                    settleCrop(null, cropError('crop_failed', 'Hasil crop gagal diolah browser. Coba gambar lain atau perkecil ukurannya.'));
+                } else {
+                    settleCrop(cropped);
+                }
             } catch (error) {
-                settleCrop(null, error);
+                settleCrop(null, cropError('crop_failed', 'Hasil crop gagal diolah: ' + (error.message || 'kesalahan browser.')));
             } finally {
                 spinner.hidden = true;
                 confirmButton.disabled = false;
@@ -251,7 +336,7 @@
         await loadCropper();
 
         if (!window.bootstrap || !window.bootstrap.Modal) {
-            throw new Error('Bootstrap modal is not available');
+            throw cropError('no_modal', 'Komponen modal Bootstrap tidak tersedia di halaman ini.');
         }
 
         const element = buildCropModal();
@@ -317,7 +402,7 @@
                 } catch (error) {
                     destroyCropper();
                     hideCropModal();
-                    settleCrop(null, error);
+                    settleCrop(null, cropError('crop_failed', 'Editor crop gagal dijalankan: ' + (error.message || 'kesalahan browser.')));
                 }
             };
 
@@ -327,7 +412,7 @@
             };
             image.onerror = () => {
                 hideCropModal();
-                settleCrop(null, new Error('Image failed to load'));
+                settleCrop(null, cropError('image_unreadable', 'Gambar tidak dapat dibaca browser. Berkas mungkin rusak atau formatnya tidak didukung — coba JPG, PNG, atau WebP.'));
             };
 
             crop.objectUrl = URL.createObjectURL(file);
@@ -412,26 +497,32 @@
 
                 fetch(this.preview, { credentials: 'same-origin' })
                     .then((response) => {
-                        if (!response.ok) throw new Error('Avatar is not readable');
+                        if (!response.ok) {
+                            throw new Error(`Avatar saat ini tidak dapat diunduh (HTTP ${response.status}).`);
+                        }
                         return response.blob();
                     })
                     .then((blob) => new File([blob], 'avatar-saat-ini', { type: blob.type || 'image/webp' }))
                     .then((file) => this.prepare(file, { skipTypeCheck: true }))
-                    .catch(() => notify('Tidak dapat membuka editor crop.', 'error'));
+                    .catch((error) => notify('Tidak dapat membuka editor crop: ' + requestErrorMessage(error, 'avatar saat ini tidak dapat dibaca.'), 'error'));
             },
 
             /**
-             * Validate, then crop before uploading. When the editor is not
-             * available the original file is uploaded and the server applies
-             * its own center crop.
+             * Validate, then crop before uploading. When the crop editor is
+             * unavailable the original file is uploaded and the server applies
+             * its own center crop; unreadable files are rejected with a reason.
              */
             async prepare(file, options = {}) {
-                if (!options.skipTypeCheck && !/^image\//.test(file.type)) {
-                    notify('Berkas harus berupa gambar.', 'error');
+                const name = file && file.name ? file.name : '';
+                const looksLikeImage = /^image\//.test(file.type || '') || /\.(jpe?g|png|webp|avif)$/i.test(name);
+
+                if (!options.skipTypeCheck && !looksLikeImage) {
+                    notify(`Berkas "${name || 'tanpa nama'}" bukan gambar. Gunakan JPG, PNG, WebP, atau AVIF.`, 'error');
                     return;
                 }
+
                 if (file.size > MAX_BYTES) {
-                    notify('Ukuran avatar maksimal 3 MB.', 'error');
+                    notify(`Ukuran avatar maksimal 3 MB, berkas ini ${formatBytes(file.size)}.`, 'error');
                     return;
                 }
 
@@ -439,8 +530,13 @@
                 try {
                     ready = await cropImage(file);
                 } catch (error) {
-                    notify('Editor crop tidak tersedia, gambar diunggah apa adanya.', 'warning');
-                    ready = file;
+                    if (error && (error.code === 'cropper_unavailable' || error.code === 'no_modal')) {
+                        notify('Editor crop tidak tersedia, gambar diunggah apa adanya.', 'warning');
+                        ready = file;
+                    } else {
+                        notify(requestErrorMessage(error, 'Gagal menyiapkan gambar untuk diunggah.'), 'error');
+                        return;
+                    }
                 }
 
                 if (ready) this.upload(ready);
@@ -456,6 +552,14 @@
             },
 
             upload(file) {
+                if (this.uploading) return;
+
+                const url = config.url || '';
+                if (!url) {
+                    notify('Endpoint unggah avatar belum dikonfigurasi pada halaman ini.', 'error');
+                    return;
+                }
+
                 const body = new FormData();
                 body.append(config.field || 'avatar', file);
                 Object.entries(config.extra || {}).forEach(([key, value]) => {
@@ -464,31 +568,32 @@
 
                 this.uploading = true;
 
-                fetch(config.url, {
+                fetch(url, {
                     method: 'POST',
                     body,
-                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
                     credentials: 'same-origin',
                 })
-                    .then((response) => response.json())
+                    .then(readJson)
                     .then((data) => {
                         if (!data.success) {
                             notify(data.message || 'Gagal mengunggah avatar.', 'error');
                             return;
                         }
                         this.preview = data.avatar_url || null;
-                        if (data.avatar_url) {
-                            this.name = this.name || '';
-                        }
                         notify(data.message || 'Avatar diperbarui.', 'success');
                         this.$dispatch('avatar-updated', data);
                     })
-                    .catch(() => notify('Gagal mengunggah avatar.', 'error'))
+                    .catch((error) => notify(requestErrorMessage(error, 'Gagal mengunggah avatar.'), 'error'))
                     .finally(() => { this.uploading = false; });
             },
 
             remove() {
-                if (!config.remove_url || this.removing) return;
+                const url = config.remove_url || '';
+                if (!url || this.removing) {
+                    if (!url) notify('Endpoint hapus avatar belum dikonfigurasi pada halaman ini.', 'error');
+                    return;
+                }
                 if (!window.confirm('Hapus avatar ini?')) return;
 
                 const body = new FormData();
@@ -498,13 +603,13 @@
 
                 this.removing = true;
 
-                fetch(config.remove_url, {
+                fetch(url, {
                     method: 'POST',
                     body,
-                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
                     credentials: 'same-origin',
                 })
-                    .then((response) => response.json())
+                    .then(readJson)
                     .then((data) => {
                         if (!data.success) {
                             notify(data.message || 'Gagal menghapus avatar.', 'error');
@@ -514,7 +619,7 @@
                         notify(data.message || 'Avatar dihapus.', 'success');
                         this.$dispatch('avatar-updated', data);
                     })
-                    .catch(() => notify('Gagal menghapus avatar.', 'error'))
+                    .catch((error) => notify(requestErrorMessage(error, 'Gagal menghapus avatar.'), 'error'))
                     .finally(() => { this.removing = false; });
             },
         }));
