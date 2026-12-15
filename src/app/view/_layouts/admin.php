@@ -6,6 +6,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= $page_title ?? 'Heroic' ?></title>
 
+    <script>
+        (function () {
+            var theme = null;
+            try {
+                theme = localStorage.getItem('theme');
+            } catch (e) {}
+            if (theme !== 'dark' && theme !== 'light') {
+                theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            }
+            document.documentElement.setAttribute('data-bs-theme', theme);
+        })();
+    </script>
+
     <link rel="shortcut icon" href="<?= setting('site.site_logo_small') ?? '' ?>" type="image/x-icon">
 
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
@@ -24,6 +37,12 @@
 </head>
 
 <body>
+    <script>
+        if (document.documentElement.getAttribute('data-bs-theme') === 'dark') {
+            document.body.classList.add('dark');
+        }
+    </script>
+
     <div id="app">
 
         <?= cell('_partials/sidebar', ['module' => $module ?? '', 'submodule' => $submodule ?? ''], 'yllumi/sayagi') ?>
