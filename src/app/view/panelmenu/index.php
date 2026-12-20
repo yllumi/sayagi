@@ -48,6 +48,9 @@
                     </div>
                     <div class="flex-grow-1 mt-1">
                         <strong x-text="menu.label"></strong>
+                        <span class="badge bg-secondary ms-1" x-show="menu.is_hidden" title="Menu disembunyikan dari sidebar">
+                            <i class="bi bi-eye-slash"></i> Tersembunyi
+                        </span>
                         <span class="text-muted ms-2" x-text="menu.url !== '#' ? menu.url : ''"></span>
                         <div class="text-muted small mt-1">
                             <template x-if="menu.module">
@@ -90,6 +93,9 @@
                                 </div>
                                 <div class="flex-grow-1">
                                     <span x-text="child.label"></span>
+                                    <span class="badge bg-secondary ms-1" x-show="child.is_hidden" title="Menu disembunyikan dari sidebar">
+                                        <i class="bi bi-eye-slash"></i> Tersembunyi
+                                    </span>
                                     <span class="text-muted ms-2 small" x-text="child.url !== '#' ? child.url : ''"></span>
                                     <div class="text-muted small mt-1">
                                         <template x-if="child.module">
@@ -200,6 +206,15 @@
                                 <?php endforeach; ?>
                             </select>
                         </div>
+                        <div class="col-12">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" id="menuHidden" x-model="form.is_hidden">
+                                <label class="form-check-label" for="menuHidden">Sembunyikan menu dari sidebar</label>
+                            </div>
+                            <div class="form-text">
+                                Menu tetap tersimpan dan dapat ditampilkan kembali kapan saja.
+                            </div>
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -264,6 +279,7 @@
                 url: '#',
                 target: '',
                 privilege: '',
+                is_hidden: false,
             },
             saving: false,
 
@@ -338,7 +354,8 @@
                     icon: '',
                     url: '#',
                     target: '',
-                    privilege: ''
+                    privilege: '',
+                    is_hidden: false
                 };
             },
 
@@ -360,6 +377,7 @@
                 this.form.url = item.url ?? '#';
                 this.form.target = item.target ?? '';
                 this.form.privilege = item.privilege ?? '';
+                this.form.is_hidden = !!item.is_hidden;
                 this._menuModal.show();
             },
 

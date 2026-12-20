@@ -220,6 +220,7 @@ class PanelmenuController extends AdminController
         $target     = trim($request->input('target', '')) ?: null;
         $privilege  = trim($request->input('privilege', '')) ?: null;
         $parent_id  = trim($request->input('parent_id', ''));
+        $isHidden   = filter_var($request->input('is_hidden', false), FILTER_VALIDATE_BOOLEAN);
 
         if (!$label) {
             return json(['success' => 0, 'message' => 'Label wajib diisi.']);
@@ -234,6 +235,7 @@ class PanelmenuController extends AdminController
             'url'       => $url,
             'target'    => $target,
             'privilege' => $privilege,
+            'is_hidden' => $isHidden,
             'children'  => [],
         ];
 
@@ -277,13 +279,23 @@ class PanelmenuController extends AdminController
         $url       = trim($request->input('url', '#'));
         $target    = trim($request->input('target', '')) ?: null;
         $privilege = trim($request->input('privilege', '')) ?: null;
+        $isHidden  = filter_var($request->input('is_hidden', false), FILTER_VALIDATE_BOOLEAN);
 
         if (!$id || !$label) {
             return json(['success' => 0, 'message' => 'ID dan label wajib diisi.']);
         }
 
         $tree   = $this->loadMenus();
-        $fields = compact('label', 'module', 'submodule', 'icon', 'url', 'target', 'privilege');
+        $fields = [
+            'label'     => $label,
+            'module'    => $module,
+            'submodule' => $submodule,
+            'icon'      => $icon,
+            'url'       => $url,
+            'target'    => $target,
+            'privilege' => $privilege,
+            'is_hidden' => $isHidden,
+        ];
         $found  = $this->findAndUpdate($tree, $id, $fields);
 
         if (!$found) {

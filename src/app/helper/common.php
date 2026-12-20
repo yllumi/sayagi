@@ -50,16 +50,22 @@ function sidebarMenus()
 
     $filtered = [];
     foreach ($menus as $menu) {
+        // Skip menus hidden from the sidebar.
+        if (!empty($menu['is_hidden'])) {
+            continue;
+        }
+
         // Inject DB/YAML-driven children (e.g. CMS collections).
         if (($menu['dynamic'] ?? null) === 'cms') {
             $menu['children'] = array_merge($menu['children'] ?? [], cmsMenuChildren());
         }
 
-        // Filter children by privilege
+        // Filter children by hidden flag and privilege
         if (!empty($menu['children'])) {
             $menu['children'] = array_values(array_filter(
                 $menu['children'],
-                fn($child) => empty($child['privilege']) || isAllow($child['privilege'])
+                fn($child) => empty($child['is_hidden'])
+                    && (empty($child['privilege']) || isAllow($child['privilege']))
             ));
         }
 
