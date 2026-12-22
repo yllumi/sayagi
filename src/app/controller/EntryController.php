@@ -8,6 +8,7 @@ use support\Db;
 use support\Log;
 use support\Request;
 use support\Response;
+use Yllumi\Sayagi\libraries\AuditLogger;
 use Yllumi\Sayagi\libraries\Cms\CmsValidationException;
 use Yllumi\Sayagi\libraries\Cms\CollectionManager;
 use Yllumi\Sayagi\libraries\Cms\EntryRepository;
@@ -112,7 +113,14 @@ class EntryController extends AdminController
         }
 
         return $this->persist(function () use ($request, $collection, $slug): Response {
-            (new EntryRepository())->create($collection, $this->payload($request));
+            $created = (new EntryRepository())->create($collection, $this->payload($request));
+
+            AuditLogger::record('cms.entry.created', [
+                'subject_type' => 'cms_entry',
+                'subject_id'   => $created['id'] ?? null,
+                'request'      => $request,
+                'metadata'     => ['collection' => $slug],
+            ]);
 
             return json([
                 'success'  => 1,
@@ -135,6 +143,13 @@ class EntryController extends AdminController
             unset($payload['id']);
 
             (new EntryRepository())->update($collection, $id, $payload);
+
+            AuditLogger::record('cms.entry.updated', [
+                'subject_type' => 'cms_entry',
+                'subject_id'   => $id,
+                'request'      => $request,
+                'metadata'     => ['collection' => $slug],
+            ]);
 
             return json([
                 'success'  => 1,
@@ -159,6 +174,13 @@ class EntryController extends AdminController
                 return json(['success' => 0, 'message' => 'Data tidak ditemukan.']);
             }
 
+            AuditLogger::record('cms.entry.deleted', [
+                'subject_type' => 'cms_entry',
+                'subject_id'   => $id,
+                'request'      => $request,
+                'metadata'     => ['collection' => $collection['slug'] ?? null],
+            ]);
+
             return json(['success' => 1, 'message' => $collection['name'] . ' berhasil dihapus.']);
         });
     }
@@ -182,6 +204,18 @@ class EntryController extends AdminController
 
             $maxBytes = (int) config('plugin.yllumi.sayagi.app.cms.upload_max_bytes', 10 * 1024 * 1024);
             $data     = (new MediaStorage($maxBytes))->store($file);
+
+            AuditLogger::record('cms.entry.media_uploaded', [
+                'subject_type' => 'cms_media',
+                'subject_id'   => $slug,
+                'request'      => $request,
+                'metadata'     => [
+                    'collection' => $slug,
+                    'path'       => $data['path'] ?? null,
+                    'mime'       => $data['mime'] ?? null,
+                    'size'       => $data['size'] ?? null,
+                ],
+            ]);
 
             return json(['success' => 1, 'data' => $data]);
         });

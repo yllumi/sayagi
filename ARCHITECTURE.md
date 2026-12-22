@@ -47,8 +47,9 @@ yllumi/sayagi/
 │   │   ├── middleware/     # PanelAuthMiddleware, CmsApiMiddleware
 │   │   └── view/           # template panel + CMS (cms/, entry/, layout admin/auth)
 │   ├── config/             # config plugin (app, route, view, command, ...)
-│   ├── database/           # migrasi & seeder Phinx
-│   └── libraries/          # Phpass, EmailSender, FormBuilder, Migration, Recaptcha
+│   ├── database/           # migrasi & seeder Phinx (termasuk create_audit_logs_table)
+│   └── libraries/          # Phpass, EmailSender, FormBuilder, Migration, Recaptcha, AuditLogger
+│       ├── Audit/          # AuditStoreInterface, MysqlAuditStore, SqliteAuditStore
 │       └── Cms/            # CollectionManager, TableSynchronizer, EntryRepository,
 │                           # ApiKeyManager, MediaStorage, OpenApiGenerator
 ├── panel_theme/            # aset CSS/JS tema panel → public/panel_theme/
@@ -125,6 +126,7 @@ Dua perilaku frontend:
 
 - Login di `AuthController::doLogin`: lookup `mein_users` by email **atau** username dengan status `active`, lalu `Phpass::CheckPassword()`.
 - Setelah sukses, `session('user')` diisi (`user_id`, `name`, `username`, `email`, `role_id`).
+- Login sukses/gagal, logout, registrasi, dan reset password dicatat ke audit log (`auth.*`).
 - Method publik (`login`, `doLogin`, `captcha`, `forgot`, `reset`, `register`) dideklarasikan di `$noNeedLogin`.
 - Password di-hash dengan **Phpass** (portable PHP password hashing, format `$P$`), bukan bcrypt/argon.
 
@@ -185,7 +187,7 @@ Dua perilaku frontend:
 
 ## 8. Database
 
-Tabel dibuat oleh migrasi `src/database/migrations/*_install_plugin.php` (Phinx, `down()` drop seluruh tabel):
+Tabel utama dibuat oleh migrasi `src/database/migrations/*_install_plugin.php`, lalu migrasi lanjutan seperti `create_cms_tables` dan `create_audit_logs_table` (Phinx, `down()` drop tabel):
 
 | Tabel | Isi |
 |---|---|
@@ -197,15 +199,19 @@ Tabel dibuat oleh migrasi `src/database/migrations/*_install_plugin.php` (Phinx,
 | `mein_cms_collections` | Metadata headless CMS: `name`, `slug`, `table_name`, `source`, `is_api_enabled`, `soft_delete`, `timestamps_enabled`, `sort_field`, `sort_dir`, `schema_version` |
 | `mein_cms_fields` | Definisi field: `field`, `label`, `type`, `db_type`, `length`, `is_required`, `is_unique`, `is_index`, `options`, `relation`, `showif`, `searchable`, `table_display`, `sort_order` |
 | `mein_cms_api_keys` | API key per client: `key_prefix`, SHA-256 `key_hash`, `scope`, `collections`, `is_active`, `expires_at`, `last_used_at` |
+| `audit_logs` | Jejak audit (migrasi `20261222120000_create_audit_logs_table.php`): `trace_id`, `actor_id`, `actor_type`, `action`, `subject_type`, `subject_id`, `status`, `ip`, `user_agent`, `metadata` JSON, `created_at` |
 
 > Tidak ada tabel `mein_privileges` / `mein_settings` — privilege disimpan di `mein_role_privileges`, settings di `mein_options`.
 
 **Nama tabel dapat diubah** lewat `config/plugin/yllumi/sayagi/app.php` → `tables` (`users`,
-`user_profile`, `roles`, `role_privileges`, `cms_collections`, `cms_fields`, `cms_api_keys`;
-basis file: `src/config/app.php`). Semua controller,
+`user_profile`, `roles`, `role_privileges`, `cms_collections`, `cms_fields`, `cms_api_keys`,
+`audit_logs`; basis file: `src/config/app.php`). Semua controller,
 command, helper (`rolePrivileges`), migrasi, dan seeder mengakses tabel via helper global
-`panelTable($key)`; default `mein_*` dipakai bila key config tidak ada. Tabel `mein_options`
-belum termasuk (nama tetap).
+`panelTable($key)`; default `mein_*` dipakai bila key config tidak ada (kecuali `audit_logs`
+yang default-nya `audit_logs`). Tabel `mein_options` belum termasuk (nama tetap).
+
+**Penyimpanan audit log** dapat dialihkan ke SQLite per bulan lewat `audit_logs.driver = sqlite`;
+detail di §15.
 
 ---
 
@@ -422,3 +428,101 @@ Plugin Webman lain dapat memanfaatkan sayagi dengan:
   `/panel/entry/{slug}` tetap dapat diakses langsung.
 - **DDL di luar transaksi** — MySQL auto-commit untuk DDL; validasi penuh dilakukan sebelum DDL dan
   metadata ditulis setelahnya. Kegagalan metadata dapat diperbaiki dengan **Sync**.
+
+---
+
+## 15. Audit Log
+
+Audit log mencatat aksi sensitif panel (autentikasi, perubahan user/role/privilege, settings,
+menu panel, dan operasi CMS) melalui facade `Yllumi\Sayagi\libraries\AuditLogger`.
+
+### 15.1 Komponen
+
+| Komponen | Tanggung jawab |
+|---|---|
+| `libraries/AuditLogger` | Facade `record()`, `query()`, `count()`, `prune()`; resolve konfigurasi driver, normalisasi record, isolasi kegagalan (tidak pernah throw ke pemanggil) |
+| `libraries/Audit/AuditStoreInterface` | Kontrak backend: `write`, `query`, `count`, `prune` |
+| `libraries/Audit/MysqlAuditStore` | Insert/query/prune ke tabel `audit_logs` pada koneksi MySQL terkonfigurasi |
+| `libraries/Audit/SqliteAuditStore` | Insert/query/prune ke file SQLite bulanan; schema & index dibuat lazy |
+| `database/migrations/20261222120000_create_audit_logs_table.php` | Migrasi Phinx tabel `audit_logs` untuk driver MySQL (portable MySQL/SQLite) |
+| Helper `auditLog($action, $options)` | Shortcut global ke `AuditLogger::record()` |
+
+### 15.2 Konfigurasi & Resolusi Driver
+
+```php
+'audit_logs' => [
+    'enabled' => true,
+    'driver'  => getenv('AUDIT_LOGS_DRIVER') ?: 'mysql', // mysql | sqlite
+    'mysql'   => ['connection' => null],                 // null = koneksi default
+    'sqlite'  => [
+        'path'      => 'runtime/audit_logs',
+        'extension' => 'sqlite',                         // sqlite | db
+    ],
+],
+```
+
+- `enabled` boleh boolean atau string boolean (`true/false`, `1/0`, `on/off`).
+- Nama tabel diambil dari `panelTable('audit_logs')` (default `audit_logs`) untuk kedua driver.
+- `driver` menerima `mysql`/`mariadb` atau `sqlite`; nilai lain memunculkan
+  `InvalidArgumentException` yang ditangkap `record()` dan dicatat ke log server.
+- `sqlite.path` relatif terhadap `base_path()` kecuali absolut; placeholder `{base}` dan
+  `{runtime}` didukung. `MysqlAuditStore` memakai `support\Db::connection($connection)`.
+
+### 15.3 Driver SQLite — File Bulanan
+
+Setiap penulisan menentukan bulan dari `created_at` record (default waktu sekarang) lalu
+membuka file:
+
+```
+{runtime}/audit_logs/2026-11.sqlite
+{runtime}/audit_logs/2026-12.sqlite   (atau 2026-12.db bila extension = db)
+```
+
+Perilaku:
+
+- Direktori dibuat otomatis; tiap file berdiri sendiri (tidak berbagi schema dengan DB utama).
+- Tabel `audit_logs` dan index (`actor_id`, `action`, `created_at`) dibuat dengan
+  `CREATE TABLE IF NOT EXISTS` saat file pertama kali dibuka.
+- Koneksi PDO di-cache statis per worker per file, dengan `PRAGMA busy_timeout = 5000` agar
+  aman untuk penulisan paralel antar-worker Workerman.
+- `query()`/`count()` memilih file berdasarkan filter `month` atau rentang `from`/`to`
+  (prefix `YYYY-MM`), lalu menggabungkan baris dan mengurutkan terbaru dulu di PHP.
+- `id` berurutan per file (masing-masing SQLite autoincrement), bukan global lintas bulan.
+- `prune($beforeDate)` menghapus baris lama di semua file; file bulan yang kosong dan sudah
+  melewati bulan cutoff akan dihapus beserta sidecar `-wal`/`-shm` (bila ada).
+
+### 15.4 Skema Record
+
+Kolom yang sama dipakai di MySQL maupun SQLite:
+
+| Kolom | Tipe | Catatan |
+|---|---|---|
+| `id` | integer PK autoincrement | Per file pada SQLite |
+| `trace_id` | string(64) null | Opsional dari `options['trace_id']` |
+| `actor_id` | integer null | Default `session('user')['user_id']`; API client memakai `null` + `actor_type=api_client` |
+| `actor_type` | string(32) default `user` | `user` / `api_client` / `guest` / custom |
+| `action` | string(64) | Nama event, mis. `auth.login` |
+| `subject_type` | string(64) null | Jenis objek, mis. `user`, `role`, `cms_entry` |
+| `subject_id` | string(64) null | ID objek (di-cast string) |
+| `status` | string(16) default `success` | `success` / `failed` / dll |
+| `ip` | string(45) null | Diisi dari `$request->getRealIp()` bila `request` dikirim |
+| `user_agent` | string(255) null | Diisi dari header `User-Agent` (dipotong 255) |
+| `metadata` | JSON (MySQL) / TEXT (SQLite) | Array di-encode JSON; di-decode kembali oleh `query()` |
+| `created_at` | datetime | Default `date('Y-m-d H:i:s')`; menentukan file SQLite bulanan |
+
+### 15.5 Integrasi Panel & Isolasi Kegagalan
+
+- `AuditLogger::record()` membungkus seluruh proses dalam `try/catch`; kegagalan (tabel belum
+  dimigrasi, direktori tidak writable, driver salah) hanya menghasilkan
+  `support\Log::warning('[sayagi] audit log write failed: ...')`, aksi utama tetap berjalan.
+- Hook otomatis dipasang di controller: `AuthController`, `ProfileController`,
+  `UserController`, `RoleController`, `PrivilegeController`, `SettingController`,
+  `PanelmenuController`, `CmsCollectionController`, `CmsApiKeyController`, `EntryController`,
+  `CmsApiController`, dan trait `HandlesUserAvatar`.
+- Nilai sensitif (password, hash, API key plaintext) tidak pernah dimasukkan ke metadata.
+- `query()` tersedia untuk konsumsi internal/plugin; filter: `action` (string atau array),
+  `status`, `actor_id`, `actor_type`, `subject_type`, `subject_id`, `month` (`YYYY-MM`),
+  `from`, `to`, `search`, `limit`, `offset`.
+
+> Driver MySQL memerlukan `php webman migrate sayagi` (atau `php webman migrate -a`) agar tabel
+> `audit_logs` tersedia. Driver SQLite tidak memerlukan migrasi.

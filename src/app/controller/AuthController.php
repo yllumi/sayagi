@@ -5,6 +5,7 @@ namespace Yllumi\Sayagi\app\controller;
 use support\Request;
 use support\Db;
 use Webman\Captcha\CaptchaBuilder;
+use Yllumi\Sayagi\libraries\AuditLogger;
 
 class AuthController extends AdminController
 {
@@ -38,11 +39,25 @@ class AuthController extends AdminController
             ->first();
 
         if (!$user) {
+            AuditLogger::record('auth.login_failed', [
+                'actor_id' => null,
+                'status'   => 'failed',
+                'request'  => $request,
+                'metadata' => ['username' => $username, 'reason' => 'account_not_found_or_inactive'],
+            ]);
+
             return json(['success' => 0, 'message' => 'Akun tidak ditemukan atau belum aktif.']);
         }
 
         $Phpass = new \Yllumi\Sayagi\libraries\Phpass();
         if (!$Phpass->CheckPassword($password, $user->password)) {
+            AuditLogger::record('auth.login_failed', [
+                'actor_id' => (int) $user->id,
+                'status'   => 'failed',
+                'request'  => $request,
+                'metadata' => ['username' => $username, 'reason' => 'invalid_password'],
+            ]);
+
             return json(['success' => 0, 'message' => 'Username atau password salah.']);
         }
 
@@ -56,13 +71,30 @@ class AuthController extends AdminController
             'avatar'   => $user->avatar ?? null,
         ]);
 
+        AuditLogger::record('auth.login', [
+            'actor_id'     => (int) $user->id,
+            'subject_type' => 'user',
+            'subject_id'   => (int) $user->id,
+            'request'      => $request,
+            'metadata'     => ['username' => $user->username ?? null],
+        ]);
+
         return json(['success' => 1, 'redirect' => site_url('panel')]);
     }
 
     // ── GET /panel/auth/logout ─────────────────────────────
     public function logout(Request $request)
     {
+        $sessionUser = (array) $request->session()->get('user', []);
         $request->session()->delete('user');
+
+        AuditLogger::record('auth.logout', [
+            'actor_id'     => isset($sessionUser['user_id']) ? (int) $sessionUser['user_id'] : null,
+            'subject_type' => 'user',
+            'subject_id'   => $sessionUser['user_id'] ?? null,
+            'request'      => $request,
+        ]);
+
         return redirect('panel/auth/login');
     }
 
@@ -122,7 +154,7 @@ class AuthController extends AdminController
 
         $defaultStatus = setting('user.user_registration_status', 'active');
 
-        Db::table(panelTable('users'))->insert([
+        $userId = Db::table(panelTable('users'))->insertGetId([
             'name'       => $name,
             'email'      => $email,
             'username'   => $username,
@@ -131,6 +163,14 @@ class AuthController extends AdminController
             'status'     => $defaultStatus,
             'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        AuditLogger::record('auth.register', [
+            'actor_id'     => (int) $userId,
+            'subject_type' => 'user',
+            'subject_id'   => (int) $userId,
+            'request'      => $request,
+            'metadata'     => ['username' => $username, 'email' => $email, 'status' => $defaultStatus],
         ]);
 
         return json(['success' => 1, 'message' => 'Akun berhasil dibuat. Silakan login.', 'redirect' => site_url(setting('user.login_url'))]);
@@ -204,6 +244,14 @@ class AuthController extends AdminController
             return json(['success' => 0, 'message' => 'Gagal mengirim email. Silakan coba lagi.']);
         }
 
+        AuditLogger::record('auth.password_forgot', [
+            'actor_id'     => null,
+            'subject_type' => 'user',
+            'subject_id'   => (int) $user->id,
+            'request'      => $request,
+            'metadata'     => ['method' => 'email'],
+        ]);
+
         return json(['success' => 1, 'token' => $token]);
     }
 
@@ -255,6 +303,13 @@ class AuthController extends AdminController
                 'token'      => null,
                 'updated_at' => date('Y-m-d H:i:s'),
             ]);
+
+        AuditLogger::record('auth.password_reset', [
+            'actor_id'     => (int) $user->id,
+            'subject_type' => 'user',
+            'subject_id'   => (int) $user->id,
+            'request'      => $request,
+        ]);
 
         return json(['success' => 1, 'message' => 'Password berhasil direset. Silakan login.', 'redirect' => site_url('panel/auth/login')]);
     }

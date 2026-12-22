@@ -3,6 +3,7 @@
 namespace Yllumi\Sayagi\app\controller;
 
 use Yllumi\Sayagi\attributes\RequirePrivilege;
+use Yllumi\Sayagi\libraries\AuditLogger;
 use Yllumi\Sayagi\libraries\Cms\CollectionManager;
 use support\Request;
 use Symfony\Component\Yaml\Yaml;
@@ -197,6 +198,13 @@ class PrivilegeController extends AdminController
         $all[] = ['feature' => $feature, 'privilege' => $privilege, 'description' => $description];
         $this->savePrivileges($all);
 
+        AuditLogger::record('privilege.created', [
+            'subject_type' => 'privilege',
+            'subject_id'   => $this->makeKey($feature, $privilege),
+            'request'      => $request,
+            'metadata'     => ['feature' => $feature, 'privilege' => $privilege],
+        ]);
+
         return json(['success' => 1, 'message' => 'Privilege berhasil ditambahkan.', 'redirect' => site_url('/panel/privilege')]);
     }
 
@@ -263,6 +271,14 @@ class PrivilegeController extends AdminController
         if (!$found) return json(['success' => 0, 'message' => 'Privilege tidak ditemukan.']);
 
         $this->savePrivileges($all);
+
+        AuditLogger::record('privilege.updated', [
+            'subject_type' => 'privilege',
+            'subject_id'   => $newKey,
+            'request'      => $request,
+            'metadata'     => ['old_key' => $oldKey, 'feature' => $feature, 'privilege' => $privilege],
+        ]);
+
         return json(['success' => 1, 'message' => 'Privilege berhasil diperbarui.', 'redirect' => site_url('/panel/privilege')]);
     }
 
@@ -291,6 +307,13 @@ class PrivilegeController extends AdminController
         if (!$found) return json(['success' => 0, 'message' => 'Privilege tidak ditemukan.']);
 
         $this->savePrivileges($new);
+
+        AuditLogger::record('privilege.deleted', [
+            'subject_type' => 'privilege',
+            'subject_id'   => $key,
+            'request'      => $request,
+        ]);
+
         return json(['success' => 1, 'message' => 'Privilege berhasil dihapus.', 'redirect' => site_url('/panel/privilege')]);
     }
 }

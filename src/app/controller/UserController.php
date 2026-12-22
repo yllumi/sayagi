@@ -4,6 +4,7 @@ namespace Yllumi\Sayagi\app\controller;
 
 use Yllumi\Sayagi\app\controller\Concerns\HandlesUserAvatar;
 use Yllumi\Sayagi\attributes\RequirePrivilege;
+use Yllumi\Sayagi\libraries\AuditLogger;
 use Yllumi\Sayagi\libraries\AvatarUploader;
 use support\Request;
 use support\Db;
@@ -165,7 +166,19 @@ class UserController extends AdminController
         if(isAllow('user.set_role') && $role_id !== null) {
             $userData['role_id'] = $role_id;
         }
-        Db::table(panelTable('users'))->insert($userData);
+        $userId = Db::table(panelTable('users'))->insertGetId($userData);
+
+        AuditLogger::record('user.created', [
+            'subject_type' => 'user',
+            'subject_id'   => (int) $userId,
+            'request'      => $request,
+            'metadata'     => [
+                'username' => $username,
+                'email'    => $email,
+                'status'   => $status,
+                'role_id'  => $userData['role_id'] ?? null,
+            ],
+        ]);
 
         return json(['success' => 1, 'message' => 'User berhasil ditambahkan.', 'redirect' => site_url('/panel/user')]);
     }
@@ -234,6 +247,13 @@ class UserController extends AdminController
 
         Db::table(panelTable('users'))->where('id', $id)->update($payload);
 
+        AuditLogger::record('user.updated', [
+            'subject_type' => 'user',
+            'subject_id'   => $id,
+            'request'      => $request,
+            'metadata'     => ['fields' => array_values(array_diff(array_keys($payload), ['updated_at']))],
+        ]);
+
         return json(['success' => 1, 'message' => 'User berhasil diperbarui.', 'redirect' => site_url('/panel/user/index')]);
     }
 
@@ -249,6 +269,13 @@ class UserController extends AdminController
         if (!$deleted) {
             return json(['success' => 0, 'message' => 'User tidak ditemukan.']);
         }
+
+        AuditLogger::record('user.deleted', [
+            'subject_type' => 'user',
+            'subject_id'   => $id,
+            'request'      => $request,
+            'metadata'     => ['status' => 'deleted'],
+        ]);
 
         return json(['success' => 1, 'message' => 'User berhasil dihapus.', 'redirect' => site_url('/panel/user/index')]);
     }

@@ -8,6 +8,7 @@ use support\Log;
 use support\Request;
 use support\Response;
 use Yllumi\Sayagi\attributes\RequirePrivilege;
+use Yllumi\Sayagi\libraries\AuditLogger;
 use Yllumi\Sayagi\libraries\Cms\ApiKeyManager;
 use Yllumi\Sayagi\libraries\Cms\CmsValidationException;
 use Yllumi\Sayagi\libraries\Cms\CollectionManager;
@@ -60,6 +61,17 @@ class CmsApiKeyController extends AdminController
         try {
             $result = (new ApiKeyManager())->generate($payload);
 
+            AuditLogger::record('cms.apikey.created', [
+                'subject_type' => 'cms_api_key',
+                'subject_id'   => $result['record']['id'] ?? null,
+                'request'      => $request,
+                'metadata'     => [
+                    'name'        => $result['record']['name'] ?? null,
+                    'key_prefix'  => $result['record']['key_prefix'] ?? null,
+                    'collections' => $result['record']['collections'] ?? null,
+                ],
+            ]);
+
             return json([
                 'success' => 1,
                 'message' => 'API key berhasil dibuat. Salin sekarang, key tidak akan ditampilkan lagi.',
@@ -88,6 +100,13 @@ class CmsApiKeyController extends AdminController
         try {
             $record = (new ApiKeyManager())->update($id, $payload);
 
+            AuditLogger::record('cms.apikey.updated', [
+                'subject_type' => 'cms_api_key',
+                'subject_id'   => $id,
+                'request'      => $request,
+                'metadata'     => ['name' => $record['name'] ?? null],
+            ]);
+
             return json(['success' => 1, 'message' => 'API key diperbarui.', 'record' => $record]);
         } catch (CmsValidationException $e) {
             return json(['success' => 0, 'message' => $e->getMessage(), 'errors' => $e->errors()]);
@@ -110,6 +129,13 @@ class CmsApiKeyController extends AdminController
 
         try {
             $result = (new ApiKeyManager())->regenerate($id);
+
+            AuditLogger::record('cms.apikey.regenerated', [
+                'subject_type' => 'cms_api_key',
+                'subject_id'   => $id,
+                'request'      => $request,
+                'metadata'     => ['key_prefix' => $result['record']['key_prefix'] ?? null],
+            ]);
 
             return json([
                 'success' => 1,
@@ -138,6 +164,12 @@ class CmsApiKeyController extends AdminController
 
         try {
             (new ApiKeyManager())->delete($id);
+
+            AuditLogger::record('cms.apikey.deleted', [
+                'subject_type' => 'cms_api_key',
+                'subject_id'   => $id,
+                'request'      => $request,
+            ]);
 
             return json(['success' => 1, 'message' => 'API key dihapus.']);
         } catch (\Throwable $e) {

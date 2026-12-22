@@ -19,6 +19,28 @@ return [
         'cms_collections' => 'mein_cms_collections',
         'cms_fields'      => 'mein_cms_fields',
         'cms_api_keys'    => 'mein_cms_api_keys',
+        'audit_logs'      => 'audit_logs',
+    ],
+
+    // Audit log — penyimpanan aksi sensitif (login, CRUD panel, CMS, dll).
+    'audit_logs' => [
+        'enabled' => true,
+        // Driver penyimpanan: mysql | sqlite
+        'driver'  => getenv('AUDIT_LOGS_DRIVER') ?: 'mysql',
+
+        // Driver mysql: memakai koneksi di config/database.php.
+        'mysql' => [
+            // Nama koneksi; null = koneksi default (config('database.default')).
+            'connection' => null,
+        ],
+
+        // Driver sqlite: satu file per bulan, mis. 2026-11.sqlite / 2026-12.db.
+        'sqlite' => [
+            // Direktori file (relatif terhadap base_path(), atau path absolut).
+            'path'      => 'runtime/audit_logs',
+            // Ekstensi file: sqlite | db
+            'extension' => 'sqlite',
+        ],
     ],
 
     // Headless CMS

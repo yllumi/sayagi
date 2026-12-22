@@ -3,6 +3,7 @@
 namespace Yllumi\Sayagi\app\controller;
 
 use Yllumi\Sayagi\app\controller\Concerns\HandlesUserAvatar;
+use Yllumi\Sayagi\libraries\AuditLogger;
 use Yllumi\Sayagi\libraries\AvatarUploader;
 use Yllumi\Sayagi\libraries\Phpass;
 use support\Db;
@@ -88,6 +89,14 @@ class ProfileController extends AdminController
             'email'    => $email,
         ]);
 
+        AuditLogger::record('profile.updated', [
+            'actor_id'     => (int) $user->id,
+            'subject_type' => 'user',
+            'subject_id'   => (int) $user->id,
+            'request'      => $request,
+            'metadata'     => ['fields' => ['name', 'username', 'email', 'phone', 'short_description']],
+        ]);
+
         return json(['success' => 1, 'message' => 'Profil berhasil diperbarui.']);
     }
 
@@ -126,6 +135,13 @@ class ProfileController extends AdminController
         Db::table(panelTable('users'))->where('id', $user->id)->update([
             'password'   => $phpass->HashPassword($password),
             'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        AuditLogger::record('profile.password_changed', [
+            'actor_id'     => (int) $user->id,
+            'subject_type' => 'user',
+            'subject_id'   => (int) $user->id,
+            'request'      => $request,
         ]);
 
         return json(['success' => 1, 'message' => 'Password berhasil diubah.']);

@@ -29,11 +29,24 @@ if (!function_exists('panelTable')) {
             'cms_collections' => 'mein_cms_collections',
             'cms_fields'      => 'mein_cms_fields',
             'cms_api_keys'    => 'mein_cms_api_keys',
+            'audit_logs'      => 'audit_logs',
         ];
 
         $name = config('plugin.yllumi.sayagi.app.tables.' . $key);
 
         return is_string($name) && trim($name) !== '' ? trim($name) : ($defaults[$key] ?? $key);
+    }
+}
+
+if (!function_exists('auditLog')) {
+    /**
+     * Record an audit event using the configured audit_logs storage.
+     *
+     * @param array<string,mixed> $options
+     */
+    function auditLog(string $action, array $options = []): void
+    {
+        \Yllumi\Sayagi\libraries\AuditLogger::record($action, $options);
     }
 }
 

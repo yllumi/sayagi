@@ -7,6 +7,7 @@ namespace Yllumi\Sayagi\app\controller;
 use support\Log;
 use support\Request;
 use support\Response;
+use Yllumi\Sayagi\libraries\AuditLogger;
 use Yllumi\Sayagi\libraries\Cms\ApiKeyManager;
 use Yllumi\Sayagi\libraries\Cms\CmsApiException;
 use Yllumi\Sayagi\libraries\Cms\CmsValidationException;
@@ -75,6 +76,10 @@ class CmsApiController
             $created = $repo->create($collection, $payload);
             $row     = $repo->findForApi($collection, (int) ($created['id'] ?? 0), $this->queryOptions($request)) ?? $created;
 
+            $this->audit($request, 'cms.api.entry.created', 'cms_entry', $created['id'] ?? null, [
+                'collection' => $slug,
+            ]);
+
             return json(['success' => true, 'data' => $row])->withStatus(201);
         });
     }
@@ -90,6 +95,11 @@ class CmsApiController
             $repo    = new EntryRepository();
             $updated = $repo->update($collection, (int) $id, $payload, $partial);
             $row     = $repo->findForApi($collection, (int) $id, $this->queryOptions($request)) ?? $updated;
+
+            $this->audit($request, 'cms.api.entry.updated', 'cms_entry', $id, [
+                'collection' => $slug,
+                'partial'    => $partial,
+            ]);
 
             return json(['success' => true, 'data' => $row]);
         });
@@ -107,6 +117,11 @@ class CmsApiController
             if (!$done) {
                 throw new CmsApiException('Data tidak ditemukan.', 404, 'not_found');
             }
+
+            $this->audit($request, 'cms.api.entry.deleted', 'cms_entry', $id, [
+                'collection' => $slug,
+                'force'      => $force,
+            ]);
 
             return json([
                 'success' => true,
@@ -137,6 +152,11 @@ class CmsApiController
 
             $maxBytes = (int) config('plugin.yllumi.sayagi.app.cms.upload_max_bytes', 10 * 1024 * 1024);
             $data     = (new MediaStorage($maxBytes))->store($file);
+
+            $this->audit($request, 'cms.api.media_uploaded', 'cms_media', null, [
+                'path' => $data['path'] ?? null,
+                'mime' => $data['mime'] ?? null,
+            ]);
 
             return json(['success' => true, 'data' => $data])->withStatus(201);
         });
@@ -225,6 +245,26 @@ class CmsApiController
         $post = $request->post();
 
         return is_array($post) ? $post : [];
+    }
+
+    /**
+     * @param array<string,mixed> $metadata
+     */
+    private function audit(Request $request, string $action, string $subjectType, mixed $subjectId, array $metadata = []): void
+    {
+        $client = $request->cmsClient ?? null;
+        if (is_array($client)) {
+            $metadata['api_key'] = $client['key_prefix'] ?? null;
+        }
+
+        AuditLogger::record($action, [
+            'actor_id'     => null,
+            'actor_type'   => 'api_client',
+            'subject_type' => $subjectType,
+            'subject_id'   => $subjectId,
+            'request'      => $request,
+            'metadata'     => $metadata,
+        ]);
     }
 
     private function respond(callable $callback): Response

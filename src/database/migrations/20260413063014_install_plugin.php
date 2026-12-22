@@ -24,6 +24,7 @@ final class InstallPlugin extends AbstractMigration
         $rolesTable          = panelTable('roles');
         $userProfileTable    = panelTable('user_profile');
         $usersTable          = panelTable('users');
+        $auditLogsTable      = panelTable('audit_logs');
 
         if (!$this->hasTable('mein_options')) {
             $this->table('mein_options', [
@@ -141,6 +142,31 @@ final class InstallPlugin extends AbstractMigration
                 ->addIndex(['source_id'], ['unique' => true, 'name' => 'source_id'])
                 ->create();
         }
+
+        if (!$this->hasTable($auditLogsTable)) {
+            $this->table($auditLogsTable, [
+                'id' => false,
+                'primary_key' => ['id'],
+                'engine' => 'InnoDB',
+                'charset' => 'utf8mb3',
+            ])
+                ->addColumn('id', 'integer', ['identity' => true, 'null' => false])
+                ->addColumn('trace_id', 'string', ['limit' => 64, 'null' => true])
+                ->addColumn('actor_id', 'biginteger', ['null' => true])
+                ->addColumn('actor_type', 'string', ['limit' => 32, 'default' => 'user'])
+                ->addColumn('action', 'string', ['limit' => 64, 'null' => false])
+                ->addColumn('subject_type', 'string', ['limit' => 64, 'null' => true])
+                ->addColumn('subject_id', 'string', ['limit' => 64, 'null' => true])
+                ->addColumn('status', 'string', ['limit' => 16, 'default' => 'success'])
+                ->addColumn('ip', 'string', ['limit' => 45, 'null' => true])
+                ->addColumn('user_agent', 'string', ['limit' => 255, 'null' => true])
+                ->addColumn('metadata', 'json', ['null' => true])
+                ->addColumn('created_at', 'datetime', ['default' => Literal::from('CURRENT_TIMESTAMP')])
+                ->addIndex(['actor_id'], ['name' => 'audit_logs_actor_id_idx'])
+                ->addIndex(['action'], ['name' => 'audit_logs_action_idx'])
+                ->addIndex(['created_at'], ['name' => 'audit_logs_created_at_idx'])
+                ->create();
+        }
     }
 
     /**
@@ -153,5 +179,10 @@ final class InstallPlugin extends AbstractMigration
         $this->table(panelTable('roles'))->drop()->save();
         $this->table(panelTable('user_profile'))->drop()->save();
         $this->table(panelTable('users'))->drop()->save();
+
+        $auditLogsTable = panelTable('audit_logs');
+        if ($this->hasTable($auditLogsTable)) {
+            $this->table($auditLogsTable)->drop()->save();
+        }
     }
 }

@@ -2,6 +2,7 @@
 
 namespace Yllumi\Sayagi\app\controller\Concerns;
 
+use Yllumi\Sayagi\libraries\AuditLogger;
 use Yllumi\Sayagi\libraries\AvatarUploader;
 use support\Db;
 use support\Log;
@@ -57,6 +58,13 @@ trait HandlesUserAvatar
             $this->refreshUserSession($request, ['avatar' => $path]);
         }
 
+        AuditLogger::record('user.avatar_updated', [
+            'subject_type' => 'user',
+            'subject_id'   => (int) $user->id,
+            'request'      => $request,
+            'metadata'     => ['avatar' => $path],
+        ]);
+
         return [
             'success'    => 1,
             'message'    => 'Avatar berhasil diperbarui.',
@@ -86,6 +94,12 @@ trait HandlesUserAvatar
         if ((int) $user->id === $this->sessionUserId($request)) {
             $this->refreshUserSession($request, ['avatar' => null]);
         }
+
+        AuditLogger::record('user.avatar_deleted', [
+            'subject_type' => 'user',
+            'subject_id'   => (int) $user->id,
+            'request'      => $request,
+        ]);
 
         return ['success' => 1, 'message' => 'Avatar dihapus.'];
     }

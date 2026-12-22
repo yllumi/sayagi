@@ -3,6 +3,7 @@
 namespace Yllumi\Sayagi\app\controller;
 
 use Yllumi\Sayagi\attributes\RequirePrivilege;
+use Yllumi\Sayagi\libraries\AuditLogger;
 use support\Request;
 use Symfony\Component\Yaml\Yaml;
 
@@ -251,6 +252,14 @@ class PanelmenuController extends AdminController
         }
 
         $this->saveMenus($tree);
+
+        AuditLogger::record('panelmenu.created', [
+            'subject_type' => 'panelmenu',
+            'subject_id'   => $newItem['id'],
+            'request'      => $request,
+            'metadata'     => ['label' => $label, 'module' => $module, 'url' => $url],
+        ]);
+
         return json(['success' => 1, 'message' => 'Menu berhasil ditambahkan.']);
     }
 
@@ -303,6 +312,14 @@ class PanelmenuController extends AdminController
         }
 
         $this->saveMenus($tree);
+
+        AuditLogger::record('panelmenu.updated', [
+            'subject_type' => 'panelmenu',
+            'subject_id'   => $id,
+            'request'      => $request,
+            'metadata'     => ['label' => $label, 'module' => $module, 'url' => $url],
+        ]);
+
         return json(['success' => 1, 'message' => 'Menu berhasil diperbarui.']);
     }
 
@@ -341,6 +358,14 @@ class PanelmenuController extends AdminController
         }
 
         $this->saveMenus($tree);
+
+        AuditLogger::record('panelmenu.reordered', [
+            'subject_type' => 'panelmenu',
+            'subject_id'   => $parentId !== '' ? $parentId : 'root',
+            'request'      => $request,
+            'metadata'     => ['ids' => array_values($ids)],
+        ]);
+
         return json(['success' => 1, 'message' => 'Urutan berhasil disimpan.']);
     }
 
@@ -361,6 +386,13 @@ class PanelmenuController extends AdminController
         }
 
         $this->saveMenus($tree);
+
+        AuditLogger::record('panelmenu.deleted', [
+            'subject_type' => 'panelmenu',
+            'subject_id'   => $id,
+            'request'      => $request,
+        ]);
+
         return json(['success' => 1, 'message' => 'Menu berhasil dihapus.']);
     }
 }

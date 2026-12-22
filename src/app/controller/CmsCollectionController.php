@@ -8,6 +8,7 @@ use support\Log;
 use support\Request;
 use support\Response;
 use Yllumi\Sayagi\attributes\RequirePrivilege;
+use Yllumi\Sayagi\libraries\AuditLogger;
 use Yllumi\Sayagi\libraries\Cms\CmsValidationException;
 use Yllumi\Sayagi\libraries\Cms\CollectionManager;
 
@@ -108,6 +109,12 @@ class CmsCollectionController extends AdminController
         try {
             (new CollectionManager())->delete($slug);
 
+            AuditLogger::record('cms.collection.deleted', [
+                'subject_type' => 'cms_collection',
+                'subject_id'   => $slug,
+                'request'      => $request,
+            ]);
+
             return json([
                 'success'  => 1,
                 'message'  => "Collection '{$slug}' dihapus.",
@@ -130,6 +137,13 @@ class CmsCollectionController extends AdminController
 
         try {
             $report = (new CollectionManager())->sync($slug);
+
+            AuditLogger::record('cms.collection.synced', [
+                'subject_type' => 'cms_collection',
+                'subject_id'   => $slug,
+                'request'      => $request,
+                'metadata'     => ['ddl' => $report],
+            ]);
 
             return json([
                 'success' => 1,
@@ -186,6 +200,13 @@ class CmsCollectionController extends AdminController
             $result = (new CollectionManager())->importYaml($yaml, $overwrite, $confirmDrop);
             $slug   = $result['collection']['slug'] ?? '';
 
+            AuditLogger::record('cms.collection.imported', [
+                'subject_type' => 'cms_collection',
+                'subject_id'   => $slug,
+                'request'      => $request,
+                'metadata'     => ['overwrite' => $overwrite, 'confirm_drop' => $confirmDrop],
+            ]);
+
             return json([
                 'success'  => 1,
                 'message'  => 'Schema berhasil diimpor.',
@@ -231,6 +252,16 @@ class CmsCollectionController extends AdminController
             if (!empty($ddl['skipped'])) {
                 $message .= ' Tabel legacy tidak diubah otomatis.';
             }
+
+            AuditLogger::record($original !== '' ? 'cms.collection.updated' : 'cms.collection.created', [
+                'subject_type' => 'cms_collection',
+                'subject_id'   => $slug,
+                'request'      => $request,
+                'metadata'     => [
+                    'name'   => $collection['name'] ?? null,
+                    'fields' => count($collection['fields'] ?? []),
+                ],
+            ]);
 
             return json([
                 'success'  => 1,

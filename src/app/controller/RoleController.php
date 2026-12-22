@@ -5,6 +5,7 @@ namespace Yllumi\Sayagi\app\controller;
 use support\Request;
 use support\Db;
 use Symfony\Component\Yaml\Yaml;
+use Yllumi\Sayagi\libraries\AuditLogger;
 use Yllumi\Sayagi\libraries\Cms\CollectionManager;
 
 class RoleController extends AdminController
@@ -156,6 +157,13 @@ class RoleController extends AdminController
 
         $this->syncPrivileges($id, (array) $privs);
 
+        AuditLogger::record('role.created', [
+            'subject_type' => 'role',
+            'subject_id'   => (int) $id,
+            'request'      => $request,
+            'metadata'     => ['name' => $name, 'privileges' => array_values((array) $privs)],
+        ]);
+
         return json(['success' => 1, 'message' => 'Role berhasil ditambahkan.', 'redirect' => site_url('/panel/role/index')]);
     }
 
@@ -215,6 +223,13 @@ class RoleController extends AdminController
         // Delete cache
         \support\Cache::delete('role_privileges.' . $id);
 
+        AuditLogger::record('role.updated', [
+            'subject_type' => 'role',
+            'subject_id'   => (int) $id,
+            'request'      => $request,
+            'metadata'     => ['name' => $name, 'privileges' => array_values((array) $privs)],
+        ]);
+
         return json(['success' => 1, 'message' => 'Role berhasil diperbarui.', 'redirect' => site_url('/panel/role/index')]);
     }
 
@@ -240,6 +255,12 @@ class RoleController extends AdminController
         }
 
         \support\Cache::delete('role_privileges.' . $id);
+
+        AuditLogger::record('role.deleted', [
+            'subject_type' => 'role',
+            'subject_id'   => (int) $id,
+            'request'      => $request,
+        ]);
 
         return json(['success' => 1, 'message' => 'Role berhasil dihapus.', 'redirect' => site_url('/panel/role/index')]);
     }

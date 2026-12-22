@@ -4,6 +4,7 @@ namespace Yllumi\Sayagi\app\controller;
 
 use support\Request;
 use support\Db;
+use Yllumi\Sayagi\libraries\AuditLogger;
 use Yllumi\Sayagi\libraries\FormBuilder\FormBuilder;
 use Symfony\Component\Yaml\Yaml;
 
@@ -77,6 +78,13 @@ class SettingController extends AdminController
 
         // Bust the cache for this group
         \support\Cache::delete('panel_setting.' . $group);
+
+        AuditLogger::record('setting.updated', [
+            'subject_type' => 'setting',
+            'subject_id'   => $group,
+            'request'      => $request,
+            'metadata'     => ['group' => $group, 'keys' => array_keys($raw)],
+        ]);
 
         return json(['success' => 1, 'message' => 'Pengaturan berhasil disimpan.']);
     }

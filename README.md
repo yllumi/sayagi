@@ -1,6 +1,6 @@
 # yllumi/sayagi
 
-Panel administrasi siap pakai untuk framework [Webman](https://www.workerman.net/webman). Menyediakan autentikasi, manajemen pengguna, role & privilege berbasis YAML, **headless CMS** (schema builder + REST API otomatis), dynamic entry CRUD, manajemen menu, pengaturan aplikasi, Redis browser, dan email sender — semua terintegrasi dalam satu package.
+Panel administrasi siap pakai untuk framework [Webman](https://www.workerman.net/webman). Menyediakan autentikasi, manajemen pengguna, role & privilege berbasis YAML, **headless CMS** (schema builder + REST API otomatis), dynamic entry CRUD, manajemen menu, pengaturan aplikasi, **audit log** (MySQL/SQLite bulanan), Redis browser, dan email sender — semua terintegrasi dalam satu package.
 
 > Dokumentasi arsitektur internal: [ARCHITECTURE.md](ARCHITECTURE.md)
 
@@ -9,6 +9,7 @@ Panel administrasi siap pakai untuk framework [Webman](https://www.workerman.net
 ## Fitur
 
 - **Autentikasi** — login, logout, lupa/reset password, registrasi opsional, CAPTCHA
+- **Audit Log** — jejak aksi sensitif dengan penyimpanan **MySQL** atau **SQLite per bulan** (`2026-11.sqlite` / `2026-12.db`)
 - **Manajemen User & Role** — CRUD lengkap dengan filter status/role, pencarian, dan sorting kolom
 - **Privilege berbasis YAML** — definisi `feature.action` + guard deklaratif `#[RequirePrivilege]`
 - **Headless CMS** — schema builder GUI, tabel database otomatis, entry CRUD, dan REST API per collection
@@ -26,6 +27,7 @@ Panel administrasi siap pakai untuk framework [Webman](https://www.workerman.net
 ## Persyaratan
 
 - PHP >= 8.1, [Webman](https://www.workerman.net/webman) >= 2.1, MySQL/MariaDB
+- `ext-pdo_sqlite` (opsional — diperlukan bila `audit_logs.driver` memakai `sqlite`)
 - Redis (opsional — untuk Redis Browser & cache)
 
 ---
@@ -83,12 +85,27 @@ return [
         'user_profile'    => 'mein_user_profile',
         'roles'           => 'mein_roles',
         'role_privileges' => 'mein_role_privileges',
+        'audit_logs'      => 'audit_logs',
+    ],
+
+    // Audit log: driver mysql atau sqlite (file terpisah per tahun-bulan).
+    'audit_logs' => [
+        'enabled' => true,
+        'driver'  => getenv('AUDIT_LOGS_DRIVER') ?: 'mysql',
+        'mysql' => [
+            'connection' => null, // null = koneksi default config/database.php
+        ],
+        'sqlite' => [
+            'path'      => 'runtime/audit_logs', // relatif base_path() atau absolut
+            'extension' => 'sqlite',             // sqlite | db
+        ],
     ],
 ];
 ```
 
-Semua query, migrasi, dan seeder memakai helper `panelTable('users'|'user_profile'|'roles'|'role_privileges')`,
-jadi cukup ubah `tables` — kode tidak perlu disentuh. Key yang tidak diisi memakai default `mein_*` di atas.
+Semua query, migrasi, dan seeder memakai helper `panelTable('users'|'user_profile'|'roles'|'role_privileges'|'audit_logs')`,
+jadi cukup ubah `tables` — kode tidak perlu disentuh. Key yang tidak diisi memakai default `mein_*` di atas,
+kecuali `audit_logs` yang default-nya `audit_logs`.
 
 > `sayagi:update` menyalin ulang seluruh `src/config/*.php` ke `config/plugin/yllumi/sayagi/`,
 > jadi catat nilai `tables` custom sebelum update.
@@ -192,6 +209,88 @@ Untuk form sendiri, gunakan partial siap pakai (preview, drag-drop, hapus, fallb
     ],
 ], 'yllumi/sayagi') ?>
 ```
+
+### Audit Log
+
+Aksi sensitif (login/logout, perubahan user/role/privilege, settings, menu panel, dan operasi CMS) dicatat ke `audit_logs` melalui `Yllumi\Sayagi\libraries\AuditLogger`. Penyimpanan dipilih lewat konfigurasi `audit_logs.driver` di `config/plugin/yllumi/sayagi/app.php`:
+
+| Driver | Penyimpanan | Keterangan |
+|---|---|---|
+| `mysql` (default) | Tabel `audit_logs` di koneksi `config/database.php` | Jalankan `php webman migrate sayagi` untuk membuat tabel. Nama tabel mengikuti `tables.audit_logs`. |
+| `sqlite` | Satu file database per tahun-bulan di `audit_logs.sqlite.path` | Nama file `YYYY-MM.sqlite` (atau `YYYY-MM.db` bila `extension => 'db'`), mis. `2026-11.sqlite` / `2026-12.db`. Direktori, tabel, dan index dibuat otomatis saat penulisan pertama. |
+
+`driver` juga dapat diatur lewat `.env`:
+
+```env
+AUDIT_LOGS_DRIVER=sqlite
+```
+
+Contoh konfigurasi SQLite:
+
+```php
+'audit_logs' => [
+    'enabled' => true,
+    'driver'  => 'sqlite',
+    'mysql' => [
+        'connection' => null,
+    ],
+    'sqlite' => [
+        // Relatif terhadap base_path(), path absolut, atau placeholder {base}/{runtime}.
+        'path'      => 'runtime/audit_logs',
+        // sqlite → 2026-11.sqlite | db → 2026-11.db
+        'extension' => 'sqlite',
+    ],
+],
+```
+
+Apabila `config/database.php` default-nya bukan MySQL, daftarkan koneksi bernama (mis. `audit_mysql`) lalu arahkan `audit_logs.mysql.connection` ke nama koneksi tersebut.
+
+**Mencatat audit log:**
+
+```php
+use Yllumi\Sayagi\libraries\AuditLogger;
+
+AuditLogger::record('user.created', [
+    'actor_id'     => 1,               // default: user_id dari session
+    'subject_type' => 'user',
+    'subject_id'   => 42,
+    'status'       => 'success',       // success | failed | ...
+    'metadata'     => ['source' => 'panel'],
+    'request'      => $request,        // mengisi ip, user_agent otomatis
+]);
+
+// Helper global (setara):
+auditLog('invoice.deleted', [
+    'subject_type' => 'invoice',
+    'subject_id'   => 123,
+    'request'      => $request,
+]);
+```
+
+Field yang disimpan: `trace_id`, `actor_id`, `actor_type`, `action`, `subject_type`, `subject_id`, `status`, `ip`, `user_agent`, `metadata` (JSON), `created_at`. `actor_id` otomatis diambil dari `session('user')` bila tidak diisi. Kegagalan menulis audit log tidak pernah membatalkan aksi utama — error hanya dicatat ke log server.
+
+Aksi yang sudah dicatat otomatis oleh panel antara lain: `auth.login`, `auth.login_failed`, `auth.logout`, `auth.register`, `auth.password_forgot`, `auth.password_reset`, `profile.updated`, `profile.password_changed`, `user.created/updated/deleted`, `user.avatar_updated/deleted`, `role.created/updated/deleted`, `privilege.created/updated/deleted`, `setting.updated`, `panelmenu.created/updated/reordered/deleted`, `cms.collection.*`, `cms.apikey.*`, `cms.entry.*`, dan `cms.api.*`.
+
+**Membaca & membersihkan audit log:**
+
+```php
+// Filter: action (string|array), status, actor_id, actor_type, subject_type,
+// subject_id, month (YYYY-MM), from, to, search, limit, offset.
+$rows = AuditLogger::query([
+    'month'  => '2026-11',
+    'action' => 'auth.login',
+    'limit'  => 50,
+    'offset' => 0,
+]);
+
+$total = AuditLogger::count(['status' => 'failed', 'from' => '2026-11-01', 'to' => '2026-11-30']);
+
+// Hapus record lebih lama dari tanggal tertentu; pada SQLite file bulan yang
+// kosong ikut dihapus.
+$deleted = AuditLogger::prune('2026-06-01 00:00:00');
+```
+
+> **Upgrade:** `audit_logs` adalah tabel/migrasi baru. Setelah update package, pastikan blok `audit_logs` ada di `config/plugin/yllumi/sayagi/app.php` (atau jalankan `php webman sayagi:update`), lalu jalankan `php webman migrate sayagi` untuk driver `mysql`. Driver `sqlite` tidak memerlukan migrasi.
 
 ### Guard Privilege dengan Attribute
 
